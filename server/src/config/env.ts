@@ -105,8 +105,8 @@ export const env = {
   SMTP_USER: process.env.SMTP_USER ?? '',
   SMTP_PASS: process.env.SMTP_PASS ?? '',
   SMTP_FROM: process.env.SMTP_FROM ?? 'noreply@smartprint.local',
-  LOCAL_DATA_DIR: path.resolve(rootDir, 'server/.data'),
-  LOCAL_STORAGE_DIR: path.resolve(rootDir, 'server/.storage'),
+  LOCAL_DATA_DIR: process.env.VERCEL ? '/tmp/smartprint/.data' : path.resolve(rootDir, 'server/.data'),
+  LOCAL_STORAGE_DIR: process.env.VERCEL ? '/tmp/smartprint/.storage' : path.resolve(rootDir, 'server/.storage'),
 };
 
 export function assertSupabaseConfigured(): void {

@@ -5,11 +5,17 @@ try {
   assertSupabaseConfigured();
 } catch (err) {
   console.error('[Startup Error]', (err as Error).message);
-  process.exit(1);
+  if (!process.env.VERCEL) {
+    process.exit(1);
+  }
 }
 
 const app = createApp();
 
-app.listen(env.PORT, () => {
-  console.log(`[SmartPrint API] Listening on http://localhost:${env.PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(env.PORT, () => {
+    console.log(`[SmartPrint API] Listening on http://localhost:${env.PORT}`);
+  });
+}
+
+export default app;
