@@ -1,0 +1,56 @@
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { env } from './config/env.js';
+import { attachIdentity } from './middleware/auth.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { generalLimiter } from './middleware/rateLimit.js';
+import { adminRouter } from './routes/admin.js';
+import { authRouter } from './routes/auth.js';
+import { jobsRouter } from './routes/jobs.js';
+import { notificationsRouter } from './routes/notifications.js';
+import { printersRouter } from './routes/printers.js';
+import { reportsRouter } from './routes/reports.js';
+import { servicesRouter } from './routes/services.js';
+import { shopsRouter } from './routes/shops.js';
+import { storageRouter } from './routes/storage.js';
+import { superAdminRouter } from './routes/superAdmin.js';
+
+export function createApp() {
+  const app = express();
+
+  app.set('trust proxy', 1);
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.use(
+    cors({
+      origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
+      credentials: true,
+    })
+  );
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use(generalLimiter);
+  app.use(attachIdentity);
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'smart-qr-print-api',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.use('/api/auth', authRouter);
+  app.use('/api/shops', shopsRouter);
+  app.use('/api/services', servicesRouter);
+  app.use('/api/jobs', jobsRouter);
+  app.use('/api/printers', printersRouter);
+  app.use('/api/reports', reportsRouter);
+  app.use('/api/notifications', notificationsRouter);
+  app.use('/api/admin', adminRouter);
+  app.use('/api/super-admin', superAdminRouter);
+  app.use('/api/storage', storageRouter);
+
+  app.use(errorHandler);
+  return app;
+}

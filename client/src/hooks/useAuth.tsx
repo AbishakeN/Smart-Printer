@@ -1,0 +1,92 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { UserRole } from '@smartprint/shared';
+import { apiFetch, getAccessToken, setLocalAccessToken } from '@/lib/api';
+import { supabase } from '@/lib/supabase';
+
+export interface CurrentUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  shopId: string | null;
+  canPrintApproved: boolean;
+}
+
+interface AuthContextValue {
+  user: CurrentUser | null;
+  loading: boolean;
+  signIn: (email: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue>({
+  user: null,
+  loading: true,
+  signIn: async () => {},
+  signOut: async () => {},
+  refresh: async () => {},
+});
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        setUser(null);
+        return;
+      }
+      const res = await apiFetch<{ user: CurrentUser }>('/auth/me');
+      setUser(res.user);
+    } catch {
+      setLocalAccessToken(null);
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    if (!supabase) return;
+    const { data: sub } = supabase.auth.onAuthStateChange(() => {
+      refresh();
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [refresh]);
+
+  const signIn = async (email: string, password: string) => {
+    if (supabase) {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      await refresh();
+      return;
+    }
+
+    const res = await apiFetch<{ accessToken: string; user: CurrentUser }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setLocalAccessToken(res.accessToken);
+    setUser(res.user);
+  };
+
+  const signOut = async () => {
+    setLocalAccessToken(null);
+    if (supabase) await supabase.auth.signOut();
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, loading, signIn, signOut, refresh }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  return useContext(AuthContext);
+}

@@ -1,0 +1,125 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================================
+ * CENTRAL DESIGN SYSTEM TOKENS (Single source of truth for Light & Dark theme)
+ * ============================================================================ */
+:root {
+  --color-primary: #4F46E5;
+  --color-primary-hover: #4338CA;
+  --color-primary-soft: #EEF2FF;
+  --color-accent: #06B6D4;
+
+  --color-bg: #F8FAFC;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F1F5F9;
+  --color-border: #E2E8F0;
+
+  --color-text-primary: #0F172A;
+  --color-text-secondary: #64748B;
+
+  --color-success: #10B981;
+  --color-success-soft: #ECFDF5;
+  --color-success-text: #047857;
+
+  --color-warning: #F59E0B;
+  --color-warning-soft: #FFFBEB;
+  --color-warning-text: #B45309;
+
+  --color-error: #EF4444;
+  --color-error-soft: #FEF2F2;
+  --color-error-text: #B91C1C;
+
+  --color-info: #3B82F6;
+  --color-info-soft: #EFF6FF;
+  --color-info-text: #1D4ED8;
+}
+
+.dark {
+  --color-primary: #6366F1;
+  --color-primary-hover: #4F46E5;
+  --color-primary-soft: rgba(99, 102, 241, 0.16);
+  --color-accent: #22D3EE;
+
+  --color-bg: #0B1020;
+  --color-surface: #131A2E;
+  --color-surface-subtle: #1A233D;
+  --color-border: #24304D;
+
+  --color-text-primary: #F1F5F9;
+  --color-text-secondary: #94A3B8;
+
+  --color-success: #10B981;
+  --color-success-soft: rgba(16, 185, 129, 0.16);
+  --color-success-text: #34D399;
+
+  --color-warning: #F59E0B;
+  --color-warning-soft: rgba(245, 158, 11, 0.16);
+  --color-warning-text: #FBBF24;
+
+  --color-error: #EF4444;
+  --color-error-soft: rgba(239, 68, 68, 0.16);
+  --color-error-text: #F87171;
+
+  --color-info: #3B82F6;
+  --color-info-soft: rgba(59, 130, 246, 0.16);
+  --color-info-text: #60A5FA;
+}
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text-primary);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+.checker-bg {
+  background-image: linear-gradient(45deg, var(--color-surface-subtle) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--color-surface-subtle) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--color-surface-subtle) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--color-surface-subtle) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+@keyframes progress-stripes {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 24px 0;
+  }
+}
+
+.progress-animated {
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.22) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(255, 255, 255, 0.22) 75%,
+    transparent 75%,
+    transparent
+  );
+  background-size: 24px 24px;
+  animation: progress-stripes 1s linear infinite;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

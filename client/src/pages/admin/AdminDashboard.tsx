@@ -1,0 +1,368 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import {
+  FileCheck,
+  FileText,
+  Clock,
+  Printer,
+  Search,
+  Eye,
+  Inbox,
+} from 'lucide-react';
+import { JOB_STATUS_META, type PrintJob, type Printer as PrinterType } from '@smartprint/shared';
+import { AdminLayout } from '@/components/layout/AdminLayout';
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  ProgressBar,
+  Select,
+  Skeleton,
+} from '@/components/ui/Primitives';
+import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/hooks/useAuth';
+import { useRealtimeJob } from '@/hooks/useRealtimeJob';
+import { apiFetch } from '@/lib/api';
+import { formatDateTime } from '@/lib/utils';
+
+interface JobsResponse {
+  jobs: PrintJob[];
+  counts: {
+    total: number;
+    pending_approvals: number;
+    approved: number;
+    printing: number;
+    completed: number;
+    rejected: number;
+    failed: number;
+  };
+}
+
+export function AdminDashboard({
+  presetFilter = 'all',
+  title = 'Dashboard',
+}: {
+  presetFilter?: string;
+  title?: string;
+}) {
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const shopId = user?.shopId || '';
+  useRealtimeJob(undefined, shopId);
+
+  const [statusFilter, setStatusFilter] = useState(presetFilter);
+  const [serviceFilter, setServiceFilter] = useState('all');
+  const [colourFilter, setColourFilter] = useState('all');
+  const [paperFilter, setPaperFilter] = useState('all');
+  const [search, setSearch] = useState(searchParams.get('q') || '');
+
+  useEffect(() => {
+    setStatusFilter(presetFilter);
+  }, [presetFilter]);
+
+  useEffect(() => {
+    const q = searchParams.get('q');
+    if (q !== null) setSearch(q);
+  }, [searchParams]);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['admin-jobs', shopId, statusFilter, serviceFilter, colourFilter, paperFilter],
+    queryFn: () => {
+      const qs = new URLSearchParams({
+        shopId,
+        status: statusFilter,
+        serviceType: serviceFilter,
+        colourMode: colourFilter,
+        paperSize: paperFilter,
+      });
+      return apiFetch<JobsResponse>(`/jobs?${qs.toString()}`);
+    },
+    enabled: Boolean(shopId),
+    refetchInterval: 6000,
+  });
+
+  const { data: printersData } = useQuery({
+    queryKey: ['printers', shopId],
+    queryFn: () => apiFetch<{ printers: PrinterType[] }>(`/printers/${shopId}`),
+    enabled: Boolean(shopId),
+  });
+
+  const counts = data?.counts;
+  const allJobs = data?.jobs ?? [];
+  const totalPagesPrinted = allJobs.reduce(
+    (sum, j) =>
+      j.status === 'completed' || j.status === 'printed'
+        ? sum + (j.sheet_count || 1) * (j.copies || 1)
+        : sum,
+    0
+  );
+  const printers = printersData?.printers ?? [];
+  const onlinePrinters = printers.filter((p) => p.status === 'online').length;
+
+  const jobs = allJobs.filter((j) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      j.job_number.toLowerCase().includes(q) ||
+      j.file_name.toLowerCase().includes(q) ||
+      (j.customer_name || '').toLowerCase().includes(q)
+    );
+  });
+
+  const statCards = [
+    {
+      label: 'Total Prints',
+      value: counts?.total ?? 0,
+      sub: `${counts?.completed ?? 0} completed`,
+      icon: FileCheck,
+      toneClass: 'bg-[var(--color-primary-soft)] text-[var(--color-primary)]',
+    },
+    {
+      label: 'Pages Printed',
+      value: totalPagesPrinted,
+      sub: 'Sheets across completed jobs',
+      icon: FileText,
+      toneClass: 'bg-[var(--color-info-soft)] text-[var(--color-info-text)]',
+    },
+    {
+      label: 'Active & Pending Jobs',
+      value: (counts?.pending_approvals ?? 0) + (counts?.printing ?? 0) + (counts?.approved ?? 0),
+      sub: `${counts?.pending_approvals ?? 0} awaiting approval`,
+      icon: Clock,
+      toneClass: 'bg-[var(--color-warning-soft)] text-[var(--color-warning-text)]',
+    },
+    {
+      label: 'Printers & Supplies',
+      value: `${onlinePrinters}/${printers.length}`,
+      sub: onlinePrinters > 0 ? 'Paper & ink ready' : 'Check printer status',
+      icon: Printer,
+      toneClass: 'bg-[var(--color-success-soft)] text-[var(--color-success-text)]',
+    },
+  ];
+
+  return (
+    <AdminLayout pageTitle={title}>
+      <div className="grid grid-cols-12 gap-6">
+        {/* Top Action Banner */}
+        <div className="col-span-12 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Every print request requires explicit admin approval before printing.
+            </p>
+          </div>
+          <Link to="/admin/queue">
+            <Button>
+              <Printer className="h-4 w-4" /> Open Print Queue
+            </Button>
+          </Link>
+        </div>
+
+        {/* 4 Stat Cards */}
+        {statCards.map((c) => {
+          const Icon = c.icon;
+          return (
+            <Card key={c.label} className="col-span-12 sm:col-span-6 lg:col-span-3">
+              <CardContent className="p-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--color-text-secondary)]">
+                    {c.label}
+                  </span>
+                  <span className={`flex h-9 w-9 items-center justify-center rounded-[10px] ${c.toneClass}`}>
+                    <Icon className="h-4 w-4" />
+                  </span>
+                </div>
+                <p className="mt-3 text-3xl font-semibold tracking-tight">{c.value}</p>
+                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{c.sub}</p>
+              </CardContent>
+            </Card>
+          );
+        })}
+
+        {/* Filters Bar */}
+        <Card className="col-span-12">
+          <CardContent className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[var(--color-text-secondary)]" />
+              <Input
+                className="pl-9"
+                placeholder="Search Job ID or file..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="all">All Statuses</option>
+              <option value="pending_review">Pending Review</option>
+              <option value="admin_reviewing">Admin Reviewing</option>
+              <option value="changes_requested">Changes Requested</option>
+              <option value="approved">Approved</option>
+              <option value="queued_for_print">Queued for Print</option>
+              <option value="printing">Printing</option>
+              <option value="completed">Completed</option>
+              <option value="rejected">Rejected</option>
+              <option value="failed">Failed</option>
+            </Select>
+            <Select value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)}>
+              <option value="all">All Services</option>
+              <option value="document_printing">Document Printing</option>
+              <option value="id_card_front_back">ID Card Front & Back</option>
+              <option value="id_card_printing">ID Card Printing</option>
+              <option value="photo_printing">Photo Printing</option>
+              <option value="passport_photo">Passport Photo</option>
+              <option value="scanned_document">Scanned Document</option>
+              <option value="pdf_printing">PDF Printing</option>
+            </Select>
+            <Select value={colourFilter} onChange={(e) => setColourFilter(e.target.value)}>
+              <option value="all">All Colours</option>
+              <option value="colour">Colour</option>
+              <option value="grayscale">Grayscale</option>
+              <option value="bw">Black & White</option>
+            </Select>
+            <Select value={paperFilter} onChange={(e) => setPaperFilter(e.target.value)}>
+              <option value="all">All Paper Sizes</option>
+              <option value="A4">A4</option>
+              <option value="A3">A3</option>
+              <option value="A5">A5</option>
+              <option value="LETTER">Letter</option>
+              <option value="PHOTO_4X6">4×6 Photo</option>
+              <option value="PHOTO_5X7">5×7 Photo</option>
+            </Select>
+          </CardContent>
+        </Card>
+
+        {/* Recent Jobs Table (8 cols on desktop) */}
+        <Card className="col-span-12 overflow-hidden lg:col-span-8">
+          <CardHeader className="border-b border-[var(--color-border)] pb-3">
+            <CardTitle>Recent Print Jobs ({jobs.length})</CardTitle>
+          </CardHeader>
+
+          {isLoading ? (
+            <div className="space-y-3 p-5">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : jobs.length === 0 ? (
+            <div className="flex flex-col items-center justify-center p-12 text-center">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]">
+                <Inbox className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-semibold">No print jobs found</p>
+              <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                Jobs submitted via your shop QR code will appear here automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="max-h-[520px] overflow-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
+                  <tr>
+                    <th className="px-4 py-3">Job ID</th>
+                    <th className="px-4 py-3">Document</th>
+                    <th className="px-4 py-3">Specs</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {jobs.map((job) => {
+                    const meta = JOB_STATUS_META[job.status];
+                    return (
+                      <tr
+                        key={job.id}
+                        className="transition-colors even:bg-[var(--color-surface-subtle)]/40 hover:bg-[var(--color-primary-soft)]/50"
+                      >
+                        <td className="px-4 py-3 font-mono font-semibold">
+                          <div>{job.job_number}</div>
+                          <div className="font-sans text-[11px] font-normal text-[var(--color-text-secondary)]">
+                            {formatDateTime(job.created_at)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="max-w-[180px] truncate font-semibold">{job.file_name}</div>
+                          <div className="text-[11px] capitalize text-[var(--color-text-secondary)]">
+                            {job.customer_name || 'QR Guest'} · {job.service_type.replace(/_/g, ' ')}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--color-text-secondary)]">
+                          <span className="font-semibold text-[var(--color-text-primary)]">
+                            {job.sheet_count}p × {job.copies}
+                          </span>{' '}
+                          · {job.paper_size} · <span className="uppercase">{job.colour_mode}</span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge tone={meta?.tone || 'neutral'}>{meta?.label || job.status}</Badge>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <Link to={`/admin/jobs/${job.id}`}>
+                            <Button size="sm" variant="secondary">
+                              <Eye className="h-3.5 w-3.5" /> Review
+                            </Button>
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+
+        {/* Printer Status Overview (4 cols on desktop) */}
+        <Card className="col-span-12 lg:col-span-4">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--color-border)] pb-3">
+            <CardTitle>Printer Status Overview</CardTitle>
+            <Link
+              to="/admin/printers"
+              className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
+            >
+              Manage
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-4 pt-4">
+            {printers.length === 0 ? (
+              <p className="text-xs text-[var(--color-text-secondary)]">No printers configured yet.</p>
+            ) : (
+              printers.map((p) => {
+                const isOnline = p.status === 'online';
+                return (
+                  <div
+                    key={p.id}
+                    className="space-y-2.5 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-bg)] p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{p.name}</p>
+                        <p className="text-xs text-[var(--color-text-secondary)]">
+                          {p.model} · {p.connection_type.replace('_', ' ')}
+                        </p>
+                      </div>
+                      <Badge tone={isOnline ? 'success' : p.status === 'error' ? 'danger' : 'warning'}>
+                        {p.status}
+                      </Badge>
+                    </div>
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="flex justify-between text-[var(--color-text-secondary)]">
+                        <span>Toner / Ink Ready</span>
+                        <span className="font-semibold text-[var(--color-text-primary)]">
+                          {isOnline ? '84%' : 'Check'}
+                        </span>
+                      </div>
+                      <ProgressBar value={isOnline ? 84 : 25} tone={isOnline ? 'accent' : 'warning'} />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </AdminLayout>
+  );
+}

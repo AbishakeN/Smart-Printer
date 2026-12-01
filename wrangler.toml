@@ -1,0 +1,13 @@
+name = "smart-qr-print-api"
+compatibility_date = "2025-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "smartprint-db"
+database_id = "eccfdae5-28d1-4878-b16e-e17d8cdf1897"
+migrations_dir = "cloudflare/migrations"
+
+# Optional R2 bucket for uploaded print documents
+# [[r2_buckets]]
+# binding = "DOCS_BUCKET"
+# bucket_name = "smartprint-documents"

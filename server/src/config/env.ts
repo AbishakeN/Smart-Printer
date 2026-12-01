@@ -1,0 +1,116 @@
+import dotenv from 'dotenv';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '../../../');
+dotenv.config({ path: path.resolve(rootDir, '.env') });
+dotenv.config();
+
+const rawSupabaseUrl = (process.env.SUPABASE_URL ?? '').replace(/\/rest\/v1\/?$/i, '').replace(/\/$/, '');
+const rawServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+
+export const isSupabaseConfigured = Boolean(
+  rawSupabaseUrl &&
+    rawServiceKey &&
+    !rawSupabaseUrl.includes('your-project-ref') &&
+    !rawServiceKey.includes('your-supabase-service-role-key')
+);
+
+const rawCfAccount = process.env.CLOUDFLARE_ACCOUNT_ID ?? '';
+const rawCfD1Id = process.env.CLOUDFLARE_D1_DATABASE_ID ?? '';
+const rawCfToken = process.env.CLOUDFLARE_API_TOKEN ?? '';
+
+export const isCloudflareD1Configured = Boolean(
+  rawCfAccount &&
+    rawCfD1Id &&
+    rawCfToken &&
+    !rawCfAccount.includes('your-cloudflare') &&
+    !rawCfD1Id.includes('your-d1') &&
+    !rawCfToken.includes('your-cloudflare')
+);
+
+const rawR2Key = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID ?? '';
+const rawR2Secret = process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY ?? '';
+const rawR2Bucket = process.env.CLOUDFLARE_R2_BUCKET ?? '';
+
+export const isCloudflareR2Configured = Boolean(
+  rawCfAccount && rawR2Key && rawR2Secret && rawR2Bucket
+);
+
+export type DatabaseEngine = 'cloudflare_d1' | 'supabase' | 'local_json';
+export type StorageEngine = 'cloudflare_r2' | 'supabase_storage' | 'local_disk';
+
+export function getActiveDatabaseEngine(): DatabaseEngine {
+  if (process.env.VITEST) return 'local_json';
+
+  const pref = (process.env.DATABASE_PROVIDER ?? 'auto').toLowerCase();
+  if (pref === 'cloudflare') {
+    if (!isCloudflareD1Configured) {
+      throw new Error(
+        'DATABASE_PROVIDER=cloudflare is set, but CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_D1_DATABASE_ID, or CLOUDFLARE_API_TOKEN is missing/placeholder in .env. Refusing to fall back to local storage.'
+      );
+    }
+    return 'cloudflare_d1';
+  }
+  if (pref === 'supabase') {
+    if (!isSupabaseConfigured) {
+      throw new Error(
+        'DATABASE_PROVIDER=supabase is set, but SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing/placeholder in .env. Refusing to fall back to local storage.'
+      );
+    }
+    return 'supabase';
+  }
+  if (pref === 'local') return 'local_json';
+  if (isCloudflareD1Configured) return 'cloudflare_d1';
+  if (isSupabaseConfigured) return 'supabase';
+  return 'local_json';
+}
+
+export function getActiveStorageEngine(): StorageEngine {
+  const db = getActiveDatabaseEngine();
+  if (isCloudflareR2Configured) return 'cloudflare_r2';
+  if (db === 'supabase' && isSupabaseConfigured) return 'supabase_storage';
+  return 'local_disk';
+}
+
+export const env = {
+  NODE_ENV: process.env.NODE_ENV ?? 'development',
+  PORT: Number(process.env.PORT ?? 4000),
+  APP_BASE_URL: (process.env.APP_BASE_URL ?? 'http://localhost:5173').replace(/\/$/, ''),
+  API_BASE_URL: (process.env.API_BASE_URL ?? 'http://localhost:4000').replace(/\/$/, ''),
+  CORS_ORIGIN: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  MAX_UPLOAD_FILE_SIZE_MB: Number(process.env.MAX_UPLOAD_FILE_SIZE_MB ?? 50),
+  GUEST_SESSION_SECRET: process.env.GUEST_SESSION_SECRET ?? 'dev-only-change-guest-session-secret-64chars-minimum',
+  AUTH_JWT_SECRET: process.env.AUTH_JWT_SECRET ?? process.env.GUEST_SESSION_SECRET ?? 'local-admin-jwt-secret-change-in-production',
+  PRINT_AGENT_API_KEY: process.env.PRINT_AGENT_API_KEY ?? 'smartprint-local-agent-dev-key',
+  DATABASE_PROVIDER: process.env.DATABASE_PROVIDER ?? 'auto',
+  CLOUDFLARE_ACCOUNT_ID: rawCfAccount,
+  CLOUDFLARE_D1_DATABASE_ID: rawCfD1Id,
+  CLOUDFLARE_API_TOKEN: rawCfToken,
+  CLOUDFLARE_R2_BUCKET: rawR2Bucket || 'smartprint-documents',
+  CLOUDFLARE_R2_ACCESS_KEY_ID: rawR2Key,
+  CLOUDFLARE_R2_SECRET_ACCESS_KEY: rawR2Secret,
+  CLOUDFLARE_R2_ENDPOINT:
+    process.env.CLOUDFLARE_R2_ENDPOINT ||
+    (rawCfAccount ? `https://${rawCfAccount}.r2.cloudflarestorage.com` : ''),
+  SUPABASE_URL: rawSupabaseUrl,
+  SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY ?? '',
+  SUPABASE_SERVICE_ROLE_KEY: rawServiceKey,
+  SUPABASE_STORAGE_BUCKET: process.env.SUPABASE_STORAGE_BUCKET ?? 'print-documents',
+  SIGNED_URL_EXPIRY_SECONDS: Number(process.env.SIGNED_URL_EXPIRY_SECONDS ?? 300),
+  LIBREOFFICE_PATH: process.env.LIBREOFFICE_PATH ?? 'soffice',
+  SMTP_HOST: process.env.SMTP_HOST ?? '',
+  SMTP_PORT: Number(process.env.SMTP_PORT ?? 587),
+  SMTP_USER: process.env.SMTP_USER ?? '',
+  SMTP_PASS: process.env.SMTP_PASS ?? '',
+  SMTP_FROM: process.env.SMTP_FROM ?? 'noreply@smartprint.local',
+  LOCAL_DATA_DIR: path.resolve(rootDir, 'server/.data'),
+  LOCAL_STORAGE_DIR: path.resolve(rootDir, 'server/.storage'),
+};
+
+export function assertSupabaseConfigured(): void {
+  const engine = getActiveDatabaseEngine();
+  const storage = getActiveStorageEngine();
+  console.log(`[SmartPrint] Database Engine: ${engine} | Storage Engine: ${storage}`);
+}

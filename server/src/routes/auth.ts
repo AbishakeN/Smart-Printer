@@ -1,0 +1,69 @@
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import { z } from 'zod';
+import { getSupabaseAdmin } from '../config/supabase.js';
+import { createSignedGuestToken, requireAuth, verifySignedGuestToken } from '../middleware/auth.js';
+import { AppError } from '../middleware/errorHandler.js';
+import { authLimiter } from '../middleware/rateLimit.js';
+
+export const authRouter = Router();
+
+authRouter.post('/guest-session', authLimiter, (req, res) => {
+  const existing = verifySignedGuestToken(req.headers['x-guest-session'] as string | undefined);
+  if (existing) {
+    res.json({
+      sessionId: existing,
+      token: req.headers['x-guest-session'],
+    });
+    return;
+  }
+  const sessionId = `guest_${crypto.randomUUID()}`;
+  const token = createSignedGuestToken(sessionId);
+  res.status(201).json({ sessionId, token });
+});
+
+authRouter.post('/login', authLimiter, async (req, res, next) => {
+  try {
+    const { email, password } = z
+      .object({
+        email: z.string().email(),
+        password: z.string().min(1),
+      })
+      .parse(req.body);
+
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+
+    if (error || !data.session || !data.user) {
+      throw new AppError(error?.message || 'Invalid email or password', 401);
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('id, name, email, role, shop_id, active, can_print_approved')
+      .eq('id', data.user.id)
+      .single();
+
+    if (!profile || !profile.active) {
+      throw new AppError('Operator account is inactive or missing profile', 403);
+    }
+
+    res.json({
+      accessToken: data.session.access_token,
+      user: {
+        id: profile.id,
+        email: profile.email,
+        name: profile.name,
+        role: profile.role,
+        shopId: profile.shop_id,
+        canPrintApproved: Boolean(profile.can_print_approved),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.get('/me', requireAuth, (req, res) => {
+  res.json({ user: req.authUser });
+});
