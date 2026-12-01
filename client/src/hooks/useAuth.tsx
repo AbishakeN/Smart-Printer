@@ -32,6 +32,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const fetchMe = useCallback(async () => {
+    const res = await apiFetch<{ user: CurrentUser }>('/auth/me');
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
       const token = await getAccessToken();
@@ -39,15 +45,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         return;
       }
-      const res = await apiFetch<{ user: CurrentUser }>('/auth/me');
-      setUser(res.user);
+      await fetchMe();
     } catch {
       setLocalAccessToken(null);
       setUser(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchMe]);
 
   useEffect(() => {
     refresh();
@@ -62,7 +67,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (supabase) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      await refresh();
+      try {
+        await fetchMe();
+      } catch (err) {
+        await supabase.auth.signOut().catch(() => {});
+        setUser(null);
+        const msg = (err as Error)?.message || '';
+        if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
+          throw new Error(
+            'Cannot reach the backend API server. Run both API and web (npm run dev) and verify CORS_ORIGIN.'
+          );
+        }
+        throw err;
+      }
       return;
     }
 
