@@ -11,3 +11,7 @@ migrations_dir = "cloudflare/migrations"
 # [[r2_buckets]]
 # binding = "DOCS_BUCKET"
 # bucket_name = "smartprint-documents"
+
+[assets]
+directory = "./client/dist"
+not_found_handling = "single-page-application"
