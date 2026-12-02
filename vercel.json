@@ -3,6 +3,11 @@
   "framework": "vite",
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "client/dist",
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "{server/dist/**,shared/dist/**}"
+    }
+  },
   "rewrites": [
     {
       "source": "/api",

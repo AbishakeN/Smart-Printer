@@ -25,17 +25,23 @@ export function createApp() {
     .map((s) => s.trim().replace(/\/$/, ''))
     .filter(Boolean);
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
-          return callback(null, true);
-        }
-        if (env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error('Not allowed by CORS'));
-      },
-      credentials: true,
+    cors((req, callback) => {
+      const origin = req.headers.origin;
+      const host = req.headers.host;
+      const isSameOrigin = Boolean(
+        origin && host && (origin === `https://${host}` || origin === `http://${host}`)
+      );
+      const isAllowed =
+        !origin ||
+        isSameOrigin ||
+        allowedOrigins.includes(origin) ||
+        (env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin));
+
+      if (isAllowed) {
+        callback(null, { origin: true, credentials: true });
+        return;
+      }
+      callback(new Error('Not allowed by CORS'));
     })
   );
   app.use(express.json({ limit: '10mb' }));

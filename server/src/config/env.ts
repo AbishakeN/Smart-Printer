@@ -8,8 +8,8 @@ const rootDir = path.resolve(__dirname, '../../../');
 dotenv.config({ path: path.resolve(rootDir, '.env') });
 dotenv.config();
 
-const rawSupabaseUrl = (process.env.SUPABASE_URL ?? '').replace(/\/rest\/v1\/?$/i, '').replace(/\/$/, '');
-const rawServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+const rawSupabaseUrl = (process.env.SUPABASE_URL ?? '').trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/$/, '');
+const rawServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
 
 export const isSupabaseConfigured = Boolean(
   rawSupabaseUrl &&
@@ -77,6 +77,7 @@ export function getActiveStorageEngine(): StorageEngine {
 
 const vercelOrigins = [
   process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '',
+  process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : '',
   process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
 ].filter(Boolean);
 const defaultVercelOrigin = vercelOrigins[0] || '';
