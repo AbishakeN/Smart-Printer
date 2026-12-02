@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,12 +75,19 @@ export function getActiveStorageEngine(): StorageEngine {
   return 'local_disk';
 }
 
+const vercelOrigins = [
+  process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '',
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+].filter(Boolean);
+const defaultVercelOrigin = vercelOrigins[0] || '';
+const localBaseDir = process.env.VERCEL ? path.join(os.tmpdir(), 'smartprint') : path.resolve(rootDir, 'server');
+
 export const env = {
   NODE_ENV: process.env.NODE_ENV ?? 'development',
   PORT: Number(process.env.PORT ?? 4000),
-  APP_BASE_URL: (process.env.APP_BASE_URL ?? 'http://localhost:5173').replace(/\/$/, ''),
-  API_BASE_URL: (process.env.API_BASE_URL ?? 'http://localhost:4000').replace(/\/$/, ''),
-  CORS_ORIGIN: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  APP_BASE_URL: (process.env.APP_BASE_URL || defaultVercelOrigin || 'http://localhost:5173').replace(/\/$/, ''),
+  API_BASE_URL: (process.env.API_BASE_URL || defaultVercelOrigin || 'http://localhost:4000').replace(/\/$/, ''),
+  CORS_ORIGIN: process.env.CORS_ORIGIN || vercelOrigins.join(',') || 'http://localhost:5173',
   MAX_UPLOAD_FILE_SIZE_MB: Number(process.env.MAX_UPLOAD_FILE_SIZE_MB ?? 50),
   GUEST_SESSION_SECRET: process.env.GUEST_SESSION_SECRET ?? 'dev-only-change-guest-session-secret-64chars-minimum',
   AUTH_JWT_SECRET: process.env.AUTH_JWT_SECRET ?? process.env.GUEST_SESSION_SECRET ?? 'local-admin-jwt-secret-change-in-production',
@@ -105,8 +113,8 @@ export const env = {
   SMTP_USER: process.env.SMTP_USER ?? '',
   SMTP_PASS: process.env.SMTP_PASS ?? '',
   SMTP_FROM: process.env.SMTP_FROM ?? 'noreply@smartprint.local',
-  LOCAL_DATA_DIR: process.env.VERCEL ? '/tmp/smartprint/.data' : path.resolve(rootDir, 'server/.data'),
-  LOCAL_STORAGE_DIR: process.env.VERCEL ? '/tmp/smartprint/.storage' : path.resolve(rootDir, 'server/.storage'),
+  LOCAL_DATA_DIR: path.join(localBaseDir, '.data'),
+  LOCAL_STORAGE_DIR: path.join(localBaseDir, '.storage'),
 };
 
 export function assertSupabaseConfigured(): void {
