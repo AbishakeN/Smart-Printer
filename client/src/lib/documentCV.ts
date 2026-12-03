@@ -47,6 +47,25 @@ export function detectDocumentCorners(source: HTMLImageElement | HTMLCanvasEleme
     gray[i] = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
   }
 
+  // Box-blur 3x3 luminance to suppress paper grain and camera sensor noise before Sobel
+  const smooth = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      smooth[i] =
+        (gray[i - w - 1] +
+          gray[i - w] +
+          gray[i - w + 1] +
+          gray[i - 1] +
+          gray[i] +
+          gray[i + 1] +
+          gray[i + w - 1] +
+          gray[i + w] +
+          gray[i + w + 1]) /
+        9;
+    }
+  }
+
   // Compute Sobel gradient magnitudes & collect strong edge points
   const edgePoints: Array<{ x: number; y: number; mag: number }> = [];
   let magSum = 0;
@@ -56,19 +75,19 @@ export function detectDocumentCorners(source: HTMLImageElement | HTMLCanvasEleme
     for (let x = 2; x < w - 2; x++) {
       const i = y * w + x;
       const gx =
-        -gray[i - w - 1] +
-        gray[i - w + 1] -
-        2 * gray[i - 1] +
-        2 * gray[i + 1] -
-        gray[i + w - 1] +
-        gray[i + w + 1];
+        -smooth[i - w - 1] +
+        smooth[i - w + 1] -
+        2 * smooth[i - 1] +
+        2 * smooth[i + 1] -
+        smooth[i + w - 1] +
+        smooth[i + w + 1];
       const gy =
-        -gray[i - w - 1] -
-        2 * gray[i - w] -
-        gray[i - w + 1] +
-        gray[i + w - 1] +
-        2 * gray[i + w] +
-        gray[i + w + 1];
+        -smooth[i - w - 1] -
+        2 * smooth[i - w] -
+        smooth[i - w + 1] +
+        smooth[i + w - 1] +
+        2 * smooth[i + w] +
+        smooth[i + w + 1];
       const mag = Math.hypot(gx, gy);
       mags[i] = mag;
       magSum += mag;
@@ -76,10 +95,10 @@ export function detectDocumentCorners(source: HTMLImageElement | HTMLCanvasEleme
   }
 
   const meanMag = magSum / (w * h);
-  const threshold = Math.max(48, meanMag * 2.4);
+  const threshold = Math.max(42, meanMag * 2.25);
 
-  for (let y = 4; y < h - 4; y++) {
-    for (let x = 4; x < w - 4; x++) {
+  for (let y = 6; y < h - 6; y++) {
+    for (let x = 6; x < w - 6; x++) {
       const mag = mags[y * w + x];
       if (mag > threshold) {
         edgePoints.push({ x, y, mag });
@@ -447,4 +466,14 @@ function clamp01(v: number): number {
 
 function clampByte(v: number): number {
   return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+/**
+ * Checks whether two detected corner sets are stable enough to trigger Auto Capture.
+ */
+export function areCornersStable(a: DocumentCorners, b: DocumentCorners, maxDelta = 0.035): boolean {
+  const keys: Array<keyof DocumentCorners> = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+  return keys.every(
+    (k) => Math.hypot(a[k].x - b[k].x, a[k].y - b[k].y) <= maxDelta
+  );
 }

@@ -165,7 +165,7 @@ export function UniversalUploader({
             onClick={() => setCameraOpen(true)}
             disabled={uploading}
           >
-            <Camera className="h-4 w-4" /> Scan with Camera
+            <Camera className="h-4 w-4" /> Scan Hard Copy (Auto / Manual)
           </Button>
         </div>
 
@@ -290,7 +290,7 @@ export function UniversalUploader({
                       size="sm"
                       onClick={() => onSelectForEdit(file)}
                     >
-                      Edit
+                      Edge Cut & Edit
                     </Button>
                   )}
                   <Button

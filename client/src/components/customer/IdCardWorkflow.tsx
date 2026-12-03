@@ -196,7 +196,8 @@ export function IdCardWorkflow({
 
       <CameraScannerModal
         open={cameraSide !== null}
-        title={cameraSide === 'front' ? 'Capture Front of ID Card' : 'Capture Back of ID Card'}
+        title={cameraSide === 'front' ? 'Scan Front of ID Card' : 'Scan Back of ID Card'}
+        defaultFilter="original"
         onClose={() => setCameraSide(null)}
         onCapture={(file) => {
           if (cameraSide) handleSideUpload(cameraSide, file);
@@ -261,7 +262,7 @@ function SideCard({
           />
         </label>
         <Button type="button" variant="outline" size="sm" onClick={onOpenCamera}>
-          <Camera className="h-3.5 w-3.5" /> Camera
+          <Camera className="h-3.5 w-3.5" /> Scan Card
         </Button>
       </div>
     </div>

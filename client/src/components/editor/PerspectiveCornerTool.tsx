@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import type { DocumentCorners, Point2D } from '@smartprint/shared';
 
 type CornerKey = keyof DocumentCorners;
@@ -14,6 +14,7 @@ export function PerspectiveCornerTool({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<CornerKey | null>(null);
+  const maskId = useId();
 
   const updatePoint = (clientX: number, clientY: number, key: CornerKey) => {
     const el = containerRef.current;
@@ -49,7 +50,7 @@ export function PerspectiveCornerTool({
       onPointerMove={handlePointerMove}
       onPointerUp={() => setDragging(null)}
       onPointerCancel={() => setDragging(null)}
-      className="relative mx-auto inline-block max-h-[440px] select-none overflow-hidden rounded-xl border border-slate-200 bg-slate-900 touch-none"
+      className="relative mx-auto inline-block max-h-[440px] select-none overflow-hidden rounded-[12px] border border-[var(--color-border)] bg-slate-950 touch-none"
     >
       <img
         src={imageUrl}
@@ -63,11 +64,25 @@ export function PerspectiveCornerTool({
         preserveAspectRatio="none"
         className="pointer-events-none absolute inset-0 h-full w-full"
       >
+        <defs>
+          <mask id={maskId}>
+            <rect x="0" y="0" width="100" height="100" fill="white" />
+            <polygon points={polygonPoints} fill="black" />
+          </mask>
+        </defs>
+        <rect
+          x="0"
+          y="0"
+          width="100"
+          height="100"
+          fill="rgba(15, 23, 42, 0.48)"
+          mask={`url(#${maskId})`}
+        />
         <polygon
           points={polygonPoints}
-          fill="rgba(37, 99, 235, 0.16)"
-          stroke="#3b82f6"
-          strokeWidth="0.6"
+          fill="rgba(37, 99, 235, 0.12)"
+          stroke="#2563EB"
+          strokeWidth="0.7"
         />
       </svg>
 
@@ -85,7 +100,7 @@ export function PerspectiveCornerTool({
             top: `${h.pt.y * 100}%`,
           }}
           title={`Drag ${h.label} corner`}
-          className="absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-2 border-white bg-brand-600 text-[9px] font-bold text-white shadow-md active:scale-110 active:cursor-grabbing"
+          className="absolute flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-2 border-white bg-[var(--color-primary)] text-[10px] font-bold text-white shadow-lg ring-2 ring-[var(--color-primary)]/40 transition-transform active:scale-110 active:cursor-grabbing"
         >
           {h.label}
         </button>
