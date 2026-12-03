@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Copy, Download, Printer, RefreshCw, Plus, QrCode } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Copy, Download, Printer, RefreshCw, Plus, QrCode, UserCheck } from 'lucide-react';
 import type { Printer as PrinterType, Shop, ShopQrCode } from '@smartprint/shared';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { Button } from '@/components/ui/Button';
@@ -17,7 +17,10 @@ interface QrItem extends ShopQrCode {
 export function QrManagementPage() {
   const { user } = useAuth();
   const { toast } = useToast();
-  const shopId = user?.shopId || '';
+  const queryClient = useQueryClient();
+  const isSuperAdmin = user?.role === 'super_admin';
+  const [selectedShopId, setSelectedShopId] = useState('');
+  const shopId = (isSuperAdmin && selectedShopId) || user?.shopId || '';
 
   const [shopName, setShopName] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
@@ -26,6 +29,14 @@ export function QrManagementPage() {
   const [newLabel, setNewLabel] = useState('');
   const [newBranch, setNewBranch] = useState('');
   const [newPrinterId, setNewPrinterId] = useState('');
+  const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
+  const [creatingLoginQr, setCreatingLoginQr] = useState(false);
+
+  const { data: allShopsData } = useQuery({
+    queryKey: ['super-admin-shops-qr'],
+    queryFn: () => apiFetch<{ shops: Shop[] }>('/super-admin/shops'),
+    enabled: isSuperAdmin,
+  });
 
   const { data, refetch } = useQuery({
     queryKey: ['shop-qr', shopId],
@@ -45,11 +56,73 @@ export function QrManagementPage() {
     setLogoUrl(data.shop.logo_url || '');
     setWelcome(data.shop.welcome_message);
     setInstructions(data.shop.instructions);
-  }, [data?.shop?.id]);
+  }, [data?.shop?.id, data?.shop?.name]);
 
   const shop = data?.shop;
   const qrCodes = data?.qrCodes ?? [];
   const primaryQr = qrCodes.find((q) => q.is_primary) ?? qrCodes[0];
+
+  const regenerateQrCode = async (qrId: string) => {
+    setRegeneratingId(qrId);
+    try {
+      const res = await apiFetch<{ qrCode: QrItem }>(`/shops/${shopId}/qr/${qrId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ regenerate: true }),
+      });
+      queryClient.setQueryData<{ shop: Shop; qrCodes: QrItem[] } | undefined>(
+        ['shop-qr', shopId],
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                qrCodes: prev.qrCodes.map((item) => (item.id === qrId ? res.qrCode : item)),
+              }
+            : prev
+      );
+      await queryClient.invalidateQueries({ queryKey: ['kiosk-default'] });
+      await refetch();
+      toast({
+        title: 'QR Code regenerated',
+        description: `New token: ${res.qrCode.token.slice(0, 10)}... (old QR invalidated)`,
+        tone: 'success',
+      });
+    } catch (err) {
+      toast({ title: 'Failed to regenerate QR', description: (err as Error).message, tone: 'error' });
+    } finally {
+      setRegeneratingId(null);
+    }
+  };
+
+  const generateLoginQr = async () => {
+    if (!shopId || !user) return;
+    setCreatingLoginQr(true);
+    try {
+      const loginBranch = `Login: ${user.email}`;
+      const existingPersonal = qrCodes.find((q) => q.branch_name === loginBranch);
+      if (existingPersonal) {
+        await regenerateQrCode(existingPersonal.id);
+        return;
+      }
+      await apiFetch(`/shops/${shopId}/qr`, {
+        method: 'POST',
+        body: JSON.stringify({
+          label: `${user.name} — Counter QR`,
+          branch_name: loginBranch,
+          printer_id: null,
+          is_primary: false,
+        }),
+      });
+      await refetch();
+      toast({
+        title: `Unique QR created for ${user.name}`,
+        tone: 'success',
+      });
+    } catch (err) {
+      toast({ title: 'Failed to create login QR', description: (err as Error).message, tone: 'error' });
+    } finally {
+      setCreatingLoginQr(false);
+    }
+  };
 
   const downloadAuthenticated = async (qrId: string, format: 'png' | 'svg' | 'pdf') => {
     const token = await getAccessToken();
@@ -112,17 +185,44 @@ export function QrManagementPage() {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">QR Code Management</h1>
             <p className="text-sm text-[var(--color-text-secondary)]">
-              Generate permanent shop QR posters, branch QRs, or toggle customer QR scanning.
+              Logged in as <strong className="text-[var(--color-text-primary)]">{user?.name}</strong> · Active Shop:{' '}
+              <strong className="text-[var(--color-text-primary)]">{shop?.name || '...'}</strong>
             </p>
           </div>
-          {shop && (
+          <div className="flex flex-wrap items-center gap-2">
+            {isSuperAdmin && (allShopsData?.shops?.length ?? 0) > 0 && (
+              <div className="w-52">
+                <Select
+                  className="h-10 text-xs"
+                  aria-label="Select shop for QR management"
+                  value={shopId}
+                  onChange={(e) => setSelectedShopId(e.target.value)}
+                >
+                  {(allShopsData?.shops ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} (/{s.public_slug})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
             <Button
-              variant={shop.qr_enabled ? 'secondary' : 'success'}
-              onClick={toggleGlobalQr}
+              variant="secondary"
+              onClick={generateLoginQr}
+              disabled={creatingLoginQr || !shopId}
             >
-              {shop.qr_enabled ? 'Disable QR Access' : 'Enable QR Access'}
+              <UserCheck className="h-4 w-4" />
+              {creatingLoginQr ? 'Generating...' : 'My Login QR'}
             </Button>
-          )}
+            {shop && (
+              <Button
+                variant={shop.qr_enabled ? 'secondary' : 'success'}
+                onClick={toggleGlobalQr}
+              >
+                {shop.qr_enabled ? 'Disable QR Access' : 'Enable QR Access'}
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Large Primary QR Display */}
@@ -131,13 +231,19 @@ export function QrManagementPage() {
             <CardContent className="grid items-center gap-6 p-6 lg:grid-cols-[300px_1fr]">
               <div className="rounded-[14px] border border-[var(--color-border)] bg-white p-4 text-center shadow-sm">
                 <img
+                  key={primaryQr.token}
                   src={primaryQr.pngDataUrl}
                   alt={primaryQr.label}
                   className="mx-auto h-60 w-60"
                 />
-                <Badge tone={shop?.qr_enabled && primaryQr.enabled ? 'success' : 'danger'} className="mt-2">
-                  {shop?.qr_enabled && primaryQr.enabled ? 'Active & Scannable' : 'Disabled'}
-                </Badge>
+                <div className="mt-2 flex items-center justify-center gap-2">
+                  <Badge tone={shop?.qr_enabled && primaryQr.enabled ? 'success' : 'danger'}>
+                    {shop?.qr_enabled && primaryQr.enabled ? 'Active & Scannable' : 'Disabled'}
+                  </Badge>
+                  <Badge tone="neutral" className="font-mono">
+                    #{primaryQr.token.slice(0, 8)}
+                  </Badge>
+                </div>
               </div>
 
               <div className="space-y-4">
@@ -178,20 +284,13 @@ export function QrManagementPage() {
                   <Button
                     variant="danger"
                     size="sm"
-                    onClick={async () => {
-                      try {
-                        await apiFetch(`/shops/${shopId}/qr/${primaryQr.id}`, {
-                          method: 'PATCH',
-                          body: JSON.stringify({ regenerate: true }),
-                        });
-                        toast({ title: 'QR Code regenerated — old link invalidated', tone: 'warning' });
-                        refetch();
-                      } catch (err) {
-                        toast({ title: 'Failed to regenerate QR', description: (err as Error).message, tone: 'error' });
-                      }
-                    }}
+                    disabled={regeneratingId === primaryQr.id}
+                    onClick={() => regenerateQrCode(primaryQr.id)}
                   >
-                    <RefreshCw className="h-4 w-4" /> Regenerate QR
+                    <RefreshCw
+                      className={`h-4 w-4 ${regeneratingId === primaryQr.id ? 'animate-spin' : ''}`}
+                    />
+                    {regeneratingId === primaryQr.id ? 'Regenerating...' : 'Regenerate QR'}
                   </Button>
                 </div>
               </div>
@@ -277,15 +376,31 @@ export function QrManagementPage() {
               {qrCodes.map((qr) => (
                 <div key={qr.id} className="flex items-center justify-between gap-3 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-bg)] p-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <img src={qr.pngDataUrl} alt={qr.label} className="h-14 w-14 rounded-lg border border-[var(--color-border)] bg-white p-1" />
+                    <img
+                      key={qr.token}
+                      src={qr.pngDataUrl}
+                      alt={qr.label}
+                      className="h-14 w-14 rounded-lg border border-[var(--color-border)] bg-white p-1"
+                    />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold">{qr.label}</p>
                       <p className="truncate text-[11px] text-[var(--color-text-secondary)]">
-                        {qr.branch_name || 'Main Branch'} · {qr.enabled ? 'Enabled' : 'Disabled'}
+                        {qr.branch_name || 'Main Branch'} · #{qr.token.slice(0, 8)} · {qr.enabled ? 'Enabled' : 'Disabled'}
                       </p>
                     </div>
                   </div>
                   <div className="flex gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Regenerate this QR"
+                      disabled={regeneratingId === qr.id}
+                      onClick={() => regenerateQrCode(qr.id)}
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${regeneratingId === qr.id ? 'animate-spin' : ''}`}
+                      />
+                    </Button>
                     <Button
                       size="sm"
                       variant="ghost"

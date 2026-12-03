@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type { UserRole } from '@smartprint/shared';
 import { apiFetch, getAccessToken, setLocalAccessToken } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
@@ -29,6 +30,7 @@ const AuthContext = createContext<AuthContextValue>({
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -64,6 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const signIn = async (email: string, password: string) => {
+    queryClient.clear();
     if (supabase) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
@@ -95,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLocalAccessToken(null);
     if (supabase) await supabase.auth.signOut();
     setUser(null);
+    queryClient.clear();
   };
 
   return (

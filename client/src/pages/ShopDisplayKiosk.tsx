@@ -6,12 +6,13 @@ import { motion } from 'framer-motion';
 import type { Shop } from '@smartprint/shared';
 import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
-import { Badge, Card, Skeleton } from '@/components/ui/Primitives';
+import { Badge, Card, Select, Skeleton } from '@/components/ui/Primitives';
 import { useAuth } from '@/hooks/useAuth';
 import { ThemeToggle } from '@/hooks/useTheme';
 
 interface KioskResponse {
   shop: Shop | null;
+  shops?: Array<{ id: string; name: string; public_slug: string }>;
   qr: {
     token?: string;
     targetUrl: string;
@@ -21,19 +22,22 @@ interface KioskResponse {
 }
 
 export function ShopDisplayKiosk() {
-  const { user, signOut } = useAuth();
-  const [searchParams] = useSearchParams();
+  const { user, loading: authLoading, signOut } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const shopParam = searchParams.get('shop') || '';
   const { data, isLoading, error } = useQuery({
-    queryKey: ['kiosk-default', shopParam, user?.shopId ?? null],
+    queryKey: ['kiosk-default', shopParam, user?.id ?? null, user?.shopId ?? null],
     queryFn: () =>
       apiFetch<KioskResponse>(
         `/shops/kiosk/default${shopParam ? `?shop=${encodeURIComponent(shopParam)}` : ''}`
       ),
+    enabled: !authLoading,
+    staleTime: 0,
     retry: 1,
   });
 
   const shop = data?.shop;
+  const availableShops = data?.shops ?? [];
   const qr = data?.qr;
   const fallbackSlug = shop?.public_slug || 'zeony-main';
   const portalUrl = qr?.token
@@ -42,7 +46,7 @@ export function ShopDisplayKiosk() {
 
   return (
     <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-text-primary)]">
-      <header className="mx-auto flex max-w-[1280px] items-center justify-between px-4 py-5 sm:px-6">
+      <header className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[var(--color-primary)] text-white shadow-sm">
             <Printer className="h-5 w-5" />
@@ -55,7 +59,28 @@ export function ShopDisplayKiosk() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {availableShops.length > 1 && (
+            <div className="w-48">
+              <Select
+                className="h-9 text-xs"
+                aria-label="Select print shop QR"
+                value={shop?.public_slug || shopParam}
+                onChange={(e) => {
+                  const next = new URLSearchParams(searchParams);
+                  if (e.target.value) next.set('shop', e.target.value);
+                  else next.delete('shop');
+                  setSearchParams(next, { replace: true });
+                }}
+              >
+                {availableShops.map((s) => (
+                  <option key={s.id} value={s.public_slug}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
           <ThemeToggle />
           <Link to="/admin">
             <Button variant="secondary" size="sm">
@@ -167,6 +192,7 @@ export function ShopDisplayKiosk() {
                 <h2 className="mt-1 text-xl font-semibold">{shop?.name}</h2>
                 <div className="my-5 inline-block rounded-[14px] border border-[var(--color-border)] bg-white p-3 shadow-sm">
                   <img
+                    key={qr.token || qr.targetUrl}
                     src={qr.pngDataUrl}
                     alt="Shop Printing QR Code"
                     className="mx-auto h-64 w-64 sm:h-72 sm:w-72"

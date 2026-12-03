@@ -118,12 +118,21 @@ shopsRouter.get('/kiosk/default', async (req, res, next) => {
       return;
     }
 
-    const { data: primaryQr } = await supabase
-      .from('shop_qr_codes')
-      .select('*')
-      .eq('shop_id', shop.id)
-      .eq('is_primary', true)
-      .maybeSingle();
+    const [{ data: primaryQr }, { data: allActiveShops }] = await Promise.all([
+      supabase
+        .from('shop_qr_codes')
+        .select('*')
+        .eq('shop_id', shop.id)
+        .eq('is_primary', true)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from('shops')
+        .select('id, name, public_slug')
+        .eq('active', true)
+        .order('created_at', { ascending: true }),
+    ]);
 
     const targetUrl = resolveQrTargetUrl({
       storedUrl: primaryQr?.target_url,
@@ -136,6 +145,7 @@ shopsRouter.get('/kiosk/default', async (req, res, next) => {
     const artifacts = await generateQrArtifacts(targetUrl);
     res.json({
       shop,
+      shops: allActiveShops ?? [],
       qr: {
         ...primaryQr,
         target_url: targetUrl,
@@ -277,6 +287,10 @@ shopsRouter.post('/:shopId/qr', requireRole('super_admin', 'admin'), async (req,
     const token = crypto.randomBytes(12).toString('hex');
     const printerParam = body.printer_id ? `&printer=${body.printer_id}` : '';
     const targetUrl = `${resolvePublicAppBaseUrl(req)}/print/shop/${shop.public_slug}?qr=${token}${printerParam}`;
+
+    if (body.is_primary) {
+      await supabase.from('shop_qr_codes').update({ is_primary: false }).eq('shop_id', shopId);
+    }
 
     const { data, error } = await supabase
       .from('shop_qr_codes')
