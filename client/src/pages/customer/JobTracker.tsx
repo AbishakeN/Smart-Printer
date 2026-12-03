@@ -133,17 +133,17 @@ export function JobTracker() {
 
         {/* Status Card */}
         <Card className="overflow-hidden">
-          <div className="bg-[var(--color-primary)] p-5 text-white">
+          <div className="bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] p-5 text-white">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-medium text-indigo-100">Job Reference ID</p>
+                <p className="text-xs font-medium text-blue-100">Job Reference ID</p>
                 <h1 className="font-mono text-2xl font-semibold">{job.job_number}</h1>
               </div>
               <Badge tone={meta?.tone || 'neutral'} className="bg-white/95 px-3 py-1 text-xs">
                 {meta?.label || job.status}
               </Badge>
             </div>
-            <p className="mt-3 text-sm text-indigo-50">{meta?.customerMessage}</p>
+            <p className="mt-3 text-sm text-blue-50">{meta?.customerMessage}</p>
             {(job.status === 'printing' || job.status === 'queued_for_print' || job.status === 'approved') && (
               <div className="mt-3">
                 <ProgressBar

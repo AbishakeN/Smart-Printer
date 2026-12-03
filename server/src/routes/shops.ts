@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
+import { resolvePublicAppBaseUrl, resolveQrTargetUrl } from '../config/origin.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { assertShopAccess, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -73,17 +74,44 @@ shopsRouter.get('/public/:identifier', async (req, res, next) => {
   }
 });
 
-// Get primary shop (used by Shop Display Kiosk screen on `/`)
-shopsRouter.get('/kiosk/default', async (_req, res, next) => {
+// Get active shop for Kiosk QR Display (supports ?shop=<slugOrUuid> or signed-in operator's shop)
+shopsRouter.get('/kiosk/default', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
-    const { data: shop } = await supabase
-      .from('shops')
-      .select('*')
-      .eq('active', true)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
+    const requestedShop = typeof req.query.shop === 'string' ? req.query.shop.trim() : '';
+    let shop: Record<string, any> | null = null;
+
+    if (requestedShop) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedShop);
+      const { data } = await supabase
+        .from('shops')
+        .select('*')
+        .eq(isUuid ? 'id' : 'public_slug', requestedShop)
+        .eq('active', true)
+        .maybeSingle();
+      shop = data;
+    }
+
+    if (!shop && req.authUser?.shopId) {
+      const { data } = await supabase
+        .from('shops')
+        .select('*')
+        .eq('id', req.authUser.shopId)
+        .eq('active', true)
+        .maybeSingle();
+      shop = data;
+    }
+
+    if (!shop) {
+      const { data } = await supabase
+        .from('shops')
+        .select('*')
+        .eq('active', true)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      shop = data;
+    }
 
     if (!shop) {
       res.json({ shop: null, qr: null });
@@ -97,15 +125,20 @@ shopsRouter.get('/kiosk/default', async (_req, res, next) => {
       .eq('is_primary', true)
       .maybeSingle();
 
-    const targetUrl =
-      primaryQr?.target_url ??
-      `${env.APP_BASE_URL}/print/shop/${shop.public_slug || shop.id}${primaryQr ? `?qr=${primaryQr.token}` : ''}`;
+    const targetUrl = resolveQrTargetUrl({
+      storedUrl: primaryQr?.target_url,
+      shopSlug: shop.public_slug || shop.id,
+      token: primaryQr?.token,
+      printerId: primaryQr?.printer_id,
+      req,
+    });
 
     const artifacts = await generateQrArtifacts(targetUrl);
     res.json({
       shop,
       qr: {
         ...primaryQr,
+        target_url: targetUrl,
         targetUrl,
         pngDataUrl: artifacts.pngDataUrl,
         svgString: artifacts.svgString,
@@ -183,7 +216,7 @@ shopsRouter.get('/:shopId/qr', requireRole('super_admin', 'admin'), async (req, 
     // Auto-create primary QR if missing
     if (!qrCodes || qrCodes.length === 0) {
       const token = crypto.randomBytes(12).toString('hex');
-      const targetUrl = `${env.APP_BASE_URL}/print/shop/${shop.public_slug}?qr=${token}`;
+      const targetUrl = `${resolvePublicAppBaseUrl(req)}/print/shop/${shop.public_slug}?qr=${token}`;
       const { data: created } = await supabase
         .from('shop_qr_codes')
         .insert({
@@ -201,9 +234,17 @@ shopsRouter.get('/:shopId/qr', requireRole('super_admin', 'admin'), async (req, 
 
     const enriched = await Promise.all(
       (qrCodes ?? []).map(async (qr) => {
-        const artifacts = await generateQrArtifacts(qr.target_url);
+        const resolvedUrl = resolveQrTargetUrl({
+          storedUrl: qr.target_url,
+          shopSlug: shop.public_slug || shop.id,
+          token: qr.token,
+          printerId: qr.printer_id,
+          req,
+        });
+        const artifacts = await generateQrArtifacts(resolvedUrl);
         return {
           ...qr,
+          target_url: resolvedUrl,
           pngDataUrl: artifacts.pngDataUrl,
           svgString: artifacts.svgString,
         };
@@ -235,7 +276,7 @@ shopsRouter.post('/:shopId/qr', requireRole('super_admin', 'admin'), async (req,
 
     const token = crypto.randomBytes(12).toString('hex');
     const printerParam = body.printer_id ? `&printer=${body.printer_id}` : '';
-    const targetUrl = `${env.APP_BASE_URL}/print/shop/${shop.public_slug}?qr=${token}${printerParam}`;
+    const targetUrl = `${resolvePublicAppBaseUrl(req)}/print/shop/${shop.public_slug}?qr=${token}${printerParam}`;
 
     const { data, error } = await supabase
       .from('shop_qr_codes')
@@ -305,7 +346,7 @@ shopsRouter.patch('/:shopId/qr/:qrId', requireRole('super_admin', 'admin'), asyn
       const token = crypto.randomBytes(12).toString('hex');
       const printerParam = existing.printer_id ? `&printer=${existing.printer_id}` : '';
       updatePayload.token = token;
-      updatePayload.target_url = `${env.APP_BASE_URL}/print/shop/${shop.public_slug}?qr=${token}${printerParam}`;
+      updatePayload.target_url = `${resolvePublicAppBaseUrl(req)}/print/shop/${shop.public_slug}?qr=${token}${printerParam}`;
     }
 
     const { data, error } = await supabase
@@ -316,7 +357,14 @@ shopsRouter.patch('/:shopId/qr/:qrId', requireRole('super_admin', 'admin'), asyn
       .single();
     if (error || !data) throw new AppError(error?.message ?? 'Update failed', 400);
 
-    const artifacts = await generateQrArtifacts(data.target_url);
+    const resolvedUrl = resolveQrTargetUrl({
+      storedUrl: data.target_url,
+      shopSlug: shop.public_slug || shop.id,
+      token: data.token,
+      printerId: data.printer_id,
+      req,
+    });
+    const artifacts = await generateQrArtifacts(resolvedUrl);
     await recordAuditLog({
       shopId,
       actorId: req.authUser!.id,
@@ -328,7 +376,7 @@ shopsRouter.patch('/:shopId/qr/:qrId', requireRole('super_admin', 'admin'), asyn
       ipAddress: req.ip,
     });
 
-    res.json({ qrCode: { ...data, pngDataUrl: artifacts.pngDataUrl, svgString: artifacts.svgString } });
+    res.json({ qrCode: { ...data, target_url: resolvedUrl, pngDataUrl: artifacts.pngDataUrl, svgString: artifacts.svgString } });
   } catch (err) {
     next(err);
   }
@@ -352,8 +400,16 @@ shopsRouter.get('/:shopId/qr/:qrId/download', requireRole('super_admin', 'admin'
 
     if (!shop || !qr) throw new AppError('QR not found', 404);
 
+    const resolvedUrl = resolveQrTargetUrl({
+      storedUrl: qr.target_url,
+      shopSlug: shop.public_slug || shop.id,
+      token: qr.token,
+      printerId: qr.printer_id,
+      req,
+    });
+
     if (format === 'svg') {
-      const { svgString } = await generateQrArtifacts(qr.target_url);
+      const { svgString } = await generateQrArtifacts(resolvedUrl);
       res.setHeader('Content-Type', 'image/svg+xml');
       res.setHeader('Content-Disposition', `attachment; filename="${shop.public_slug}-qr.svg"`);
       res.send(svgString);
@@ -365,7 +421,7 @@ shopsRouter.get('/:shopId/qr/:qrId/download', requireRole('super_admin', 'admin'
         shopName: shop.name,
         label: qr.label,
         instructions: shop.instructions,
-        targetUrl: qr.target_url,
+        targetUrl: resolvedUrl,
       });
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${shop.public_slug}-qr-poster.pdf"`);
@@ -373,7 +429,7 @@ shopsRouter.get('/:shopId/qr/:qrId/download', requireRole('super_admin', 'admin'
       return;
     }
 
-    const { pngBuffer } = await generateQrArtifacts(qr.target_url);
+    const { pngBuffer } = await generateQrArtifacts(resolvedUrl);
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', `attachment; filename="${shop.public_slug}-qr.png"`);
     res.send(pngBuffer);

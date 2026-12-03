@@ -425,28 +425,28 @@ export function PrintConfigPanel({
 
           <div className="flex flex-wrap gap-5 pt-1">
             {!simpleMode && (
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--color-text-primary)]">
                 <input
                   type="checkbox"
                   checked={settings.duplex}
                   onChange={(e) => onChange({ ...settings, duplex: e.target.checked })}
-                  className="h-4 w-4 rounded accent-brand-600"
+                  className="h-4 w-4 rounded accent-[var(--color-primary)]"
                 />
                 Double-Sided (Duplex)
               </label>
             )}
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--color-text-primary)]">
               <input
                 type="checkbox"
                 checked={settings.border}
                 onChange={(e) => onChange({ ...settings, border: e.target.checked })}
-                className="h-4 w-4 rounded accent-brand-600"
+                className="h-4 w-4 rounded accent-[var(--color-primary)]"
               />
               Add Print Border
             </label>
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--color-text-primary)]">
               <input
                 type="checkbox"
                 checked={settings.borderless}
@@ -460,7 +460,7 @@ export function PrintConfigPanel({
                       : { ...MARGIN_PRESETS_MM.normal },
                   })
                 }
-                className="h-4 w-4 rounded accent-brand-600"
+                className="h-4 w-4 rounded accent-[var(--color-primary)]"
               />
               Borderless
             </label>

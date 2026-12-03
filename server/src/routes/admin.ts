@@ -20,21 +20,30 @@ adminRouter.get('/users/:shopId', requireRole('super_admin', 'admin'), async (re
     if (req.authUser!.role !== 'super_admin') {
       query = query.eq('shop_id', shopId);
     }
-    const { data, error } = await query;
+    const [{ data, error }, { data: shops }] = await Promise.all([
+      query,
+      supabase.from('shops').select('id, name, public_slug'),
+    ]);
     if (error) throw new AppError(error.message, 400);
-    res.json({ users: data ?? [] });
+
+    const shopMap = new Map((shops ?? []).map((s) => [s.id, s]));
+    const users = (data ?? []).map((u) => ({
+      ...u,
+      shop_name: u.shop_id ? shopMap.get(u.shop_id)?.name ?? 'Unknown' : 'Global',
+    }));
+    res.json({ users });
   } catch (err) {
     next(err);
   }
 });
 
-// Create admin/staff user (Super Admin only)
-adminRouter.post('/users', requireRole('super_admin'), async (req, res, next) => {
+// Create admin/staff user (Super Admin for any shop/role; Shop Admin for staff in own shop)
+adminRouter.post('/users', requireRole('super_admin', 'admin'), async (req, res, next) => {
   try {
     const body = z
       .object({
         name: z.string().trim().min(2).max(120),
-        email: z.string().email(),
+        email: z.string().trim().email(),
         password: z.string().min(8).max(128),
         role: z.enum(['super_admin', 'admin', 'staff']),
         shopId: z.string().uuid(),
@@ -42,16 +51,32 @@ adminRouter.post('/users', requireRole('super_admin'), async (req, res, next) =>
       })
       .parse(req.body);
 
+    const isSuperAdmin = req.authUser!.role === 'super_admin';
+    if (!isSuperAdmin) {
+      if (!assertShopAccess(req.authUser!, body.shopId) || body.role !== 'staff') {
+        throw new AppError('Shop admins can only create staff accounts for their own shop', 403);
+      }
+    }
+
     const supabase = getSupabaseAdmin();
+    const { data: targetShop } = await supabase
+      .from('shops')
+      .select('id, name')
+      .eq('id', body.shopId)
+      .maybeSingle();
+    if (!targetShop) throw new AppError('Target print shop not found', 404);
+
+    const normalizedEmail = body.email.toLowerCase();
     const { data: createdAuth, error: authErr } = await supabase.auth.admin.createUser({
-      email: body.email,
+      email: normalizedEmail,
       password: body.password,
       email_confirm: true,
       user_metadata: { name: body.name },
     });
 
     if (authErr || !createdAuth.user) {
-      throw new AppError(authErr?.message ?? 'Failed to create auth user', 400);
+      const msg = authErr?.message ?? 'Failed to create auth user';
+      throw new AppError(msg, msg.toLowerCase().includes('already') ? 409 : 400);
     }
 
     const { data: profile, error: profErr } = await supabase
@@ -59,7 +84,7 @@ adminRouter.post('/users', requireRole('super_admin'), async (req, res, next) =>
       .upsert({
         id: createdAuth.user.id,
         name: body.name,
-        email: body.email,
+        email: normalizedEmail,
         role: body.role,
         shop_id: body.shopId,
         active: true,
@@ -68,7 +93,10 @@ adminRouter.post('/users', requireRole('super_admin'), async (req, res, next) =>
       .select('*')
       .single();
 
-    if (profErr) throw new AppError(profErr.message, 400);
+    if (profErr) {
+      await supabase.auth.admin.deleteUser(createdAuth.user.id).catch(() => {});
+      throw new AppError(profErr.message, 400);
+    }
 
     await recordAuditLog({
       shopId: body.shopId,
@@ -77,17 +105,17 @@ adminRouter.post('/users', requireRole('super_admin'), async (req, res, next) =>
       action: 'user.created',
       targetType: 'profile',
       targetId: createdAuth.user.id,
-      details: { email: body.email, role: body.role },
+      details: { email: normalizedEmail, role: body.role },
       ipAddress: req.ip,
     });
 
-    res.status(201).json({ user: profile });
+    res.status(201).json({ user: { ...profile, shop_name: targetShop.name } });
   } catch (err) {
     next(err);
   }
 });
 
-adminRouter.patch('/users/:userId', requireRole('super_admin'), async (req, res, next) => {
+adminRouter.patch('/users/:userId', requireRole('super_admin', 'admin'), async (req, res, next) => {
   try {
     const userId = String(req.params.userId);
     const body = z
@@ -99,6 +127,18 @@ adminRouter.patch('/users/:userId', requireRole('super_admin'), async (req, res,
       .parse(req.body);
 
     const supabase = getSupabaseAdmin();
+    const { data: existing } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+    if (!existing) throw new AppError('User not found', 404);
+
+    if (req.authUser!.role !== 'super_admin') {
+      if (!existing.shop_id || !assertShopAccess(req.authUser!, existing.shop_id) || existing.role !== 'staff') {
+        throw new AppError('Shop admins can only manage staff accounts in their own shop', 403);
+      }
+      if (body.role && body.role !== 'staff') {
+        throw new AppError('Only Super Admin can change user roles', 403);
+      }
+    }
+
     const { data, error } = await supabase
       .from('profiles')
       .update(body)

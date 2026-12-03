@@ -68,7 +68,7 @@ export function PhotoPrintWorkflow({
 
       <div className="grid gap-3 sm:grid-cols-4">
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">Sheet Size</label>
+          <label className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Sheet Size</label>
           <Select
             value={printSettings.paperSize}
             onChange={(e) =>
@@ -85,7 +85,7 @@ export function PhotoPrintWorkflow({
           </Select>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">Photo Width (mm)</label>
+          <label className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Photo Width (mm)</label>
           <Input
             type="number"
             min={15}
@@ -97,7 +97,7 @@ export function PhotoPrintWorkflow({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">Photo Height (mm)</label>
+          <label className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Photo Height (mm)</label>
           <Input
             type="number"
             min={15}
@@ -109,7 +109,7 @@ export function PhotoPrintWorkflow({
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">Photos / Sheet</label>
+          <label className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Photos / Sheet</label>
           <Input
             type="number"
             min={1}

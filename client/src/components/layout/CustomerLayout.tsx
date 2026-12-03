@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { Home, Upload, Clock, HelpCircle, Printer } from 'lucide-react';
+import { Home, Upload, Clock, HelpCircle, Printer, LogOut } from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth';
 import { ThemeToggle } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
 
@@ -15,6 +16,7 @@ export function CustomerLayout({
 }) {
   const { shopId } = useParams();
   const location = useLocation();
+  const { user, signOut } = useAuth();
   const base = `/print/shop/${shopId || 'zeony-main'}`;
 
   const navItems = [
@@ -67,6 +69,16 @@ export function CustomerLayout({
               })}
             </nav>
             <ThemeToggle />
+            {user && (
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[var(--color-error)]/25 bg-[var(--color-error-soft)] px-3 text-xs font-semibold text-[var(--color-error-text)] transition duration-150 hover:opacity-90"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Log Out</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

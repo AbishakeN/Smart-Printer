@@ -11,6 +11,7 @@ import {
   isCloudflareR2Configured,
   isSupabaseConfigured,
 } from '../config/env.js';
+import { resolvePublicAppBaseUrl, resolveQrTargetUrl } from '../config/origin.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -61,7 +62,7 @@ superAdminRouter.get('/overview', async (_req, res, next) => {
   }
 });
 
-superAdminRouter.get('/shops', async (_req, res, next) => {
+superAdminRouter.get('/shops', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
     const [{ data: shops }, { data: jobs }, { data: printers }, { data: users }, { data: qrs }] =
@@ -70,7 +71,7 @@ superAdminRouter.get('/shops', async (_req, res, next) => {
         supabase.from('print_jobs').select('id, shop_id, status'),
         supabase.from('printers').select('id, shop_id'),
         supabase.from('profiles').select('id, shop_id, role'),
-        supabase.from('shop_qr_codes').select('shop_id, target_url, is_primary, enabled'),
+        supabase.from('shop_qr_codes').select('shop_id, token, printer_id, target_url, is_primary, enabled'),
       ]);
 
     const enriched = (shops ?? []).map((shop) => {
@@ -85,7 +86,13 @@ superAdminRouter.get('/shops', async (_req, res, next) => {
           printersCount: (printers ?? []).filter((p) => p.shop_id === shop.id).length,
           staffCount: (users ?? []).filter((u) => u.shop_id === shop.id).length,
         },
-        primaryQrUrl: primaryQr?.target_url ?? `${env.APP_BASE_URL}/print/shop/${shop.public_slug}`,
+        primaryQrUrl: resolveQrTargetUrl({
+          storedUrl: primaryQr?.target_url,
+          shopSlug: shop.public_slug,
+          token: primaryQr?.token,
+          printerId: primaryQr?.printer_id,
+          req,
+        }),
       };
     });
 
@@ -143,7 +150,7 @@ superAdminRouter.post('/shops', async (req, res, next) => {
     if (error || !shop) throw new AppError(error?.message || 'Failed to create shop', 400);
 
     const token = crypto.randomBytes(12).toString('hex');
-    const targetUrl = `${env.APP_BASE_URL}/print/shop/${shop.public_slug}?qr=${token}`;
+    const targetUrl = `${resolvePublicAppBaseUrl(req)}/print/shop/${shop.public_slug}?qr=${token}`;
     await supabase.from('shop_qr_codes').insert({
       shop_id: shop.id,
       label: `${shop.name} — Main Counter QR`,
@@ -189,24 +196,31 @@ superAdminRouter.post('/shops', async (req, res, next) => {
     });
 
     if (body.adminEmail && body.adminPassword) {
+      const normalizedEmail = body.adminEmail.trim().toLowerCase();
       const { data: createdUser, error: uErr } = await supabase.auth.admin.createUser({
-        email: body.adminEmail,
+        email: normalizedEmail,
         password: body.adminPassword,
         email_confirm: true,
         user_metadata: { name: body.adminName || `${body.name} Admin` },
       });
       if (uErr || !createdUser.user) {
-        throw new AppError(uErr?.message || 'Shop created, but admin account creation failed', 400);
+        await supabase.from('shops').delete().eq('id', shop.id);
+        throw new AppError(uErr?.message || 'Admin account creation failed', 400);
       }
-      await supabase.from('profiles').upsert({
+      const { error: profErr } = await supabase.from('profiles').upsert({
         id: createdUser.user.id,
         name: body.adminName || `${body.name} Admin`,
-        email: body.adminEmail,
+        email: normalizedEmail,
         role: 'admin',
         shop_id: shop.id,
         active: true,
         can_print_approved: true,
       });
+      if (profErr) {
+        await supabase.auth.admin.deleteUser(createdUser.user.id).catch(() => {});
+        await supabase.from('shops').delete().eq('id', shop.id);
+        throw new AppError(profErr.message || 'Admin profile creation failed', 400);
+      }
     }
 
     await recordAuditLog({

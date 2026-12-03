@@ -1,17 +1,19 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { QrCode, Smartphone, ShieldCheck, Printer, ArrowRight, Lock } from 'lucide-react';
+import { QrCode, Smartphone, ShieldCheck, Printer, ArrowRight, Lock, LogOut } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { Shop } from '@smartprint/shared';
 import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Badge, Card, Skeleton } from '@/components/ui/Primitives';
+import { useAuth } from '@/hooks/useAuth';
 import { ThemeToggle } from '@/hooks/useTheme';
 
 interface KioskResponse {
   shop: Shop | null;
   qr: {
+    token?: string;
     targetUrl: string;
     pngDataUrl: string;
     label?: string;
@@ -19,15 +21,24 @@ interface KioskResponse {
 }
 
 export function ShopDisplayKiosk() {
+  const { user, signOut } = useAuth();
+  const [searchParams] = useSearchParams();
+  const shopParam = searchParams.get('shop') || '';
   const { data, isLoading, error } = useQuery({
-    queryKey: ['kiosk-default'],
-    queryFn: () => apiFetch<KioskResponse>('/shops/kiosk/default'),
+    queryKey: ['kiosk-default', shopParam, user?.shopId ?? null],
+    queryFn: () =>
+      apiFetch<KioskResponse>(
+        `/shops/kiosk/default${shopParam ? `?shop=${encodeURIComponent(shopParam)}` : ''}`
+      ),
     retry: 1,
   });
 
   const shop = data?.shop;
   const qr = data?.qr;
   const fallbackSlug = shop?.public_slug || 'zeony-main';
+  const portalUrl = qr?.token
+    ? `/print/shop/${fallbackSlug}?qr=${encodeURIComponent(qr.token)}`
+    : `/print/shop/${fallbackSlug}`;
 
   return (
     <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-text-primary)]">
@@ -51,6 +62,11 @@ export function ShopDisplayKiosk() {
               <Lock className="h-3.5 w-3.5" /> Shop Admin Panel
             </Button>
           </Link>
+          {user && (
+            <Button variant="ghost" size="sm" onClick={() => void signOut()}>
+              <LogOut className="h-3.5 w-3.5" /> Log Out
+            </Button>
+          )}
         </div>
       </header>
 
@@ -99,7 +115,7 @@ export function ShopDisplayKiosk() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Link to={`/print/shop/${fallbackSlug}`}>
+            <Link to={portalUrl}>
               <Button size="lg">
                 Open Customer Portal <ArrowRight className="h-4 w-4" />
               </Button>
@@ -159,9 +175,12 @@ export function ShopDisplayKiosk() {
                 <p className="text-xs font-medium text-[var(--color-text-secondary)]">
                   {qr.label || 'Main Counter Printing QR'}
                 </p>
-                <p className="mt-2 truncate rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 font-mono text-[11px] text-[var(--color-text-secondary)]">
+                <a
+                  href={qr.targetUrl}
+                  className="mt-2 block truncate rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 font-mono text-[11px] text-[var(--color-primary)] hover:underline"
+                >
                   {qr.targetUrl}
-                </p>
+                </a>
               </>
             )}
           </Card>

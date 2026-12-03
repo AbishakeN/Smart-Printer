@@ -147,12 +147,20 @@ export function AdminLayout({
 
         <div className="space-y-2 border-t border-[var(--color-border)] p-3">
           <Link
-            to="/"
+            to={user?.shopId ? `/?shop=${encodeURIComponent(user.shopId)}` : '/'}
             className="flex items-center gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-xs font-semibold text-[var(--color-text-primary)] transition hover:opacity-90"
           >
             <MonitorPlay className="h-4 w-4 text-[var(--color-accent)]" />
             Shop QR Kiosk Display
           </Link>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="flex w-full items-center justify-center gap-2 rounded-[10px] border border-[var(--color-error)]/20 bg-[var(--color-error-soft)] px-3 py-2 text-xs font-semibold text-[var(--color-error-text)] transition hover:opacity-90"
+          >
+            <LogOut className="h-4 w-4" />
+            Log Out
+          </button>
         </div>
       </aside>
 
@@ -212,9 +220,9 @@ export function AdminLayout({
             <button
               type="button"
               onClick={handleSignOut}
-              className="mt-4 flex items-center gap-2 rounded-[10px] bg-[var(--color-error-soft)] px-3 py-2.5 text-sm font-semibold text-[var(--color-error-text)]"
+              className="mt-4 flex items-center justify-center gap-2 rounded-[10px] bg-[var(--color-error-soft)] px-3 py-2.5 text-sm font-semibold text-[var(--color-error-text)]"
             >
-              <LogOut className="h-4 w-4" /> Sign Out
+              <LogOut className="h-4 w-4" /> Log Out
             </button>
           </div>
         </div>
@@ -353,11 +361,23 @@ export function AdminLayout({
                       onClick={handleSignOut}
                       className="flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-xs font-semibold text-[var(--color-error-text)] hover:bg-[var(--color-error-soft)]"
                     >
-                      <LogOut className="h-3.5 w-3.5" /> Sign Out
+                      <LogOut className="h-3.5 w-3.5" /> Log Out
                     </button>
                   </div>
                 )}
               </div>
+
+              {/* Direct Top-Bar Log Out Button */}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                aria-label="Log Out"
+                title="Log Out"
+                className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[var(--color-error)]/25 bg-[var(--color-error-soft)] px-3 text-xs font-semibold text-[var(--color-error-text)] transition duration-150 hover:opacity-90"
+              >
+                <LogOut className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">Log Out</span>
+              </button>
             </div>
           </div>
         </header>

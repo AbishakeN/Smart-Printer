@@ -250,7 +250,7 @@ export function DocumentEditor({
                 corners={settings.corners}
                 onChange={(corners) => setSettings({ ...settings, corners })}
               />
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-[var(--color-text-secondary)]">
                 Drag the 4 corners, then tap{' '}
                 <button
                   type="button"
@@ -258,7 +258,7 @@ export function DocumentEditor({
                     commitChange(settings);
                     setMode('preview');
                   }}
-                  className="font-semibold text-brand-600 underline"
+                  className="font-semibold text-[var(--color-primary)] underline"
                 >
                   Done Cropping
                 </button>
@@ -315,7 +315,7 @@ export function DocumentEditor({
             <button
               type="button"
               onClick={() => setShowFineTune((v) => !v)}
-              className="flex w-full items-center justify-between text-xs font-semibold text-brand-600"
+              className="flex w-full items-center justify-between text-xs font-semibold text-[var(--color-primary)]"
             >
               <span>Fine-Tune (Crop, Brightness)</span>
               {showFineTune ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -323,16 +323,16 @@ export function DocumentEditor({
           )}
 
           {showFineTune && (
-            <div className="space-y-3 border-t border-slate-100 pt-3">
+            <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 font-semibold text-slate-700">
+                  <span className="flex items-center gap-1.5 font-semibold text-[var(--color-text-primary)]">
                     <CropIcon className="h-3.5 w-3.5" /> Crop Presets
                   </span>
                   <button
                     type="button"
                     onClick={() => commitChange({ ...settings, crop: undefined })}
-                    className="text-[11px] font-medium text-brand-600"
+                    className="text-[11px] font-medium text-[var(--color-primary)]"
                   >
                     Full
                   </button>
@@ -488,7 +488,7 @@ function SliderRow({
         onChange={(e) => onChange(Number(e.target.value))}
         onMouseUp={onCommit}
         onTouchEnd={onCommit}
-        className="h-1.5 w-full cursor-pointer accent-brand-600"
+        className="h-1.5 w-full cursor-pointer accent-[var(--color-primary)]"
       />
     </div>
   );

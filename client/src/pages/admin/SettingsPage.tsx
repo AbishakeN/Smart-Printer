@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Trash2, Shield, SunMoon } from 'lucide-react';
 import type { Shop } from '@smartprint/shared';
@@ -49,11 +49,17 @@ export function SettingsPage() {
     enabled: Boolean(shopId),
   });
 
-  const { data: shopData } = useQuery({
+  const { data: shopData, refetch: refetchShop } = useQuery({
     queryKey: ['shop-qr', shopId],
     queryFn: () => apiFetch<{ shop: Shop }>(`/shops/${shopId}/qr`),
     enabled: Boolean(shopId),
   });
+
+  useEffect(() => {
+    if (shopData?.shop?.retention_days) {
+      setRetentionDays(shopData.shop.retention_days);
+    }
+  }, [shopData?.shop?.retention_days]);
 
   return (
     <AdminLayout pageTitle="Settings">
@@ -110,11 +116,16 @@ export function SettingsPage() {
               </div>
               <Button
                 onClick={async () => {
-                  await apiFetch(`/shops/${shopId}`, {
-                    method: 'PATCH',
-                    body: JSON.stringify({ retention_days: retentionDays }),
-                  });
-                  toast({ title: 'Retention period updated', tone: 'success' });
+                  try {
+                    await apiFetch(`/shops/${shopId}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({ retention_days: retentionDays }),
+                    });
+                    await refetchShop();
+                    toast({ title: 'Retention period updated', tone: 'success' });
+                  } catch (err) {
+                    toast({ title: 'Update failed', description: (err as Error).message, tone: 'error' });
+                  }
                 }}
               >
                 Save Days
@@ -122,15 +133,19 @@ export function SettingsPage() {
               <Button
                 variant="danger"
                 onClick={async () => {
-                  const res = await apiFetch<{ purgedJobs: number; deletedFiles: number }>(
-                    '/admin/retention/purge',
-                    { method: 'POST' }
-                  );
-                  toast({
-                    title: 'Purge Complete',
-                    description: `Purged ${res.purgedJobs} expired job(s), ${res.deletedFiles} file(s).`,
-                    tone: 'info',
-                  });
+                  try {
+                    const res = await apiFetch<{ purgedJobs: number; deletedFiles: number }>(
+                      '/admin/retention/purge',
+                      { method: 'POST' }
+                    );
+                    toast({
+                      title: 'Purge Complete',
+                      description: `Purged ${res.purgedJobs} expired job(s), ${res.deletedFiles} file(s).`,
+                      tone: 'info',
+                    });
+                  } catch (err) {
+                    toast({ title: 'Purge failed', description: (err as Error).message, tone: 'error' });
+                  }
                 }}
               >
                 <Trash2 className="h-3.5 w-3.5" /> Purge Expired Now

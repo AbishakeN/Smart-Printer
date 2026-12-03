@@ -115,7 +115,7 @@ export function IdCardWorkflow({
         {printSettings.idCardPreset === 'custom' && (
           <div className="grid gap-3 border-t border-[var(--color-border)] pt-3 sm:grid-cols-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Number of Sets</label>
+            <label className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Number of Sets</label>
             <Input
               type="number"
               min={1}
@@ -131,7 +131,7 @@ export function IdCardWorkflow({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Card Spacing (mm)</label>
+            <label className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Card Spacing (mm)</label>
             <Input
               type="number"
               min={0}
@@ -146,7 +146,7 @@ export function IdCardWorkflow({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Card Width (mm)</label>
+            <label className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Card Width (mm)</label>
             <Input
               type="number"
               min={40}
@@ -162,7 +162,7 @@ export function IdCardWorkflow({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Card Height (mm)</label>
+            <label className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Card Height (mm)</label>
             <Input
               type="number"
               min={30}
@@ -180,16 +180,16 @@ export function IdCardWorkflow({
           </div>
         )}
 
-        <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+        <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--color-text-primary)]">
           <input
             type="checkbox"
             checked={printSettings.idCardCuttingGuides ?? true}
             onChange={(e) =>
               onSettingsChange({ ...printSettings, idCardCuttingGuides: e.target.checked })
             }
-            className="h-4 w-4 rounded accent-brand-600"
+            className="h-4 w-4 rounded accent-[var(--color-primary)]"
           />
-          <Scissors className="h-4 w-4 text-slate-500" />
+          <Scissors className="h-4 w-4 text-[var(--color-text-secondary)]" />
           Include crisp corner cutting guides on A4 print output
         </label>
       </div>

@@ -96,9 +96,9 @@ export function CustomerLanding() {
     return (
       <CustomerLayout>
         <Card className="p-8 text-center">
-          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-amber-500" />
-          <h2 className="text-lg font-bold text-slate-900">QR Printing Unavailable</h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-[var(--color-warning)]" />
+          <h2 className="text-lg font-bold text-[var(--color-text-primary)]">QR Printing Unavailable</h2>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
             {(error as Error)?.message || 'This print shop QR link is disabled or invalid.'}
           </p>
         </Card>
@@ -114,7 +114,12 @@ export function CustomerLanding() {
   const topList = primaryServices.length > 0 ? primaryServices : services.slice(0, 4);
 
   const startService = (serviceType: ServiceType) => {
-    navigate(`/print/shop/${shopId}/new?service=${serviceType}`);
+    const qs = new URLSearchParams({ service: serviceType });
+    const qrParam = searchParams.get('qr');
+    const printerParam = searchParams.get('printer');
+    if (qrParam) qs.set('qr', qrParam);
+    if (printerParam) qs.set('printer', printerParam);
+    navigate(`/print/shop/${shopId}/new?${qs.toString()}`);
   };
 
   return (
@@ -125,19 +130,19 @@ export function CustomerLanding() {
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18 }}
-          className="rounded-[16px] bg-gradient-to-br from-[#4F46E5] to-[#3730A3] p-6 text-white shadow-sm"
+          className="rounded-[16px] bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] p-6 text-white shadow-sm"
         >
-          <p className="text-xs font-semibold text-indigo-100">{shop.name}</p>
+          <p className="text-xs font-semibold text-blue-100">{shop.name}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
             What would you like to print?
           </h1>
-          <p className="mt-1.5 text-sm text-indigo-100">
+          <p className="mt-1.5 text-sm text-blue-100">
             Upload your file or take a photo. Review at the counter in 3 quick steps.
           </p>
 
           <Button
             size="lg"
-            className="mt-5 w-full bg-white text-[#4F46E5] hover:bg-indigo-50 sm:w-auto"
+            className="mt-5 w-full bg-white text-[#2563EB] hover:bg-blue-50 sm:w-auto"
             onClick={() => startService('document_printing')}
           >
             <UploadCloud className="h-5 w-5" /> Upload & Print Document

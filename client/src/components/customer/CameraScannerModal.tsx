@@ -108,8 +108,13 @@ export function CameraScannerModal({
           ) : (
             <>
               <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
-              {/* Alignment overlay */}
-              <div className="pointer-events-none absolute inset-6 rounded-2xl border-2 border-dashed border-sky-400/80" />
+              {/* Alignment frame + smooth scan sweep */}
+              <div className="pointer-events-none absolute inset-6 overflow-hidden rounded-2xl border-2 border-dashed border-sky-400/80">
+                <div className="scan-sweep-line absolute left-3 right-3 h-0.5 rounded-full bg-gradient-to-r from-transparent via-sky-400 to-transparent shadow-[0_0_12px_rgba(56,189,248,0.85)]" />
+              </div>
+              <p className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/70 px-3 py-1 text-[11px] font-medium text-slate-200 backdrop-blur-sm">
+                Align document corners inside the frame
+              </p>
             </>
           )}
         </div>

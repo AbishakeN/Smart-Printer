@@ -166,7 +166,10 @@ export function AdminDashboard({
         {statCards.map((c) => {
           const Icon = c.icon;
           return (
-            <Card key={c.label} className="col-span-12 sm:col-span-6 lg:col-span-3">
+            <Card
+              key={c.label}
+              className="col-span-12 transition-all duration-150 hover:border-[var(--color-primary)]/40 hover:shadow-md sm:col-span-6 lg:col-span-3"
+            >
               <CardContent className="p-5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--color-text-secondary)]">
@@ -272,10 +275,15 @@ export function AdminDashboard({
                 <tbody className="divide-y divide-[var(--color-border)]">
                   {jobs.map((job) => {
                     const meta = JOB_STATUS_META[job.status];
+                    const isPendingApproval = job.status === 'pending_review' || job.status === 'admin_reviewing';
                     return (
                       <tr
                         key={job.id}
-                        className="transition-colors even:bg-[var(--color-surface-subtle)]/40 hover:bg-[var(--color-primary-soft)]/50"
+                        className={
+                          isPendingApproval
+                            ? 'bg-[var(--color-warning-soft)]/45 transition-colors hover:bg-[var(--color-warning-soft)]/70'
+                            : 'transition-colors even:bg-[var(--color-surface-subtle)]/40 hover:bg-[var(--color-primary-soft)]/50'
+                        }
                       >
                         <td className="px-4 py-3 font-mono font-semibold">
                           <div>{job.job_number}</div>

@@ -71,30 +71,38 @@ export function QrManagementPage() {
 
   const saveBranding = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch(`/shops/${shopId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        name: shopName,
-        logo_url: logoUrl.trim() || null,
-        welcome_message: welcome,
-        instructions,
-      }),
-    });
-    toast({ title: 'Shop branding & QR instructions updated', tone: 'success' });
-    refetch();
+    try {
+      await apiFetch(`/shops/${shopId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: shopName,
+          logo_url: logoUrl.trim() || null,
+          welcome_message: welcome,
+          instructions,
+        }),
+      });
+      toast({ title: 'Shop branding & QR instructions updated', tone: 'success' });
+      refetch();
+    } catch (err) {
+      toast({ title: 'Failed to save branding', description: (err as Error).message, tone: 'error' });
+    }
   };
 
   const toggleGlobalQr = async () => {
     if (!shop) return;
-    await apiFetch(`/shops/${shopId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ qr_enabled: !shop.qr_enabled }),
-    });
-    toast({
-      title: !shop.qr_enabled ? 'QR Access Enabled' : 'QR Access Disabled',
-      tone: 'info',
-    });
-    refetch();
+    try {
+      await apiFetch(`/shops/${shopId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ qr_enabled: !shop.qr_enabled }),
+      });
+      toast({
+        title: !shop.qr_enabled ? 'QR Access Enabled' : 'QR Access Disabled',
+        tone: 'info',
+      });
+      refetch();
+    } catch (err) {
+      toast({ title: 'Failed to toggle QR access', description: (err as Error).message, tone: 'error' });
+    }
   };
 
   return (
@@ -171,12 +179,16 @@ export function QrManagementPage() {
                     variant="danger"
                     size="sm"
                     onClick={async () => {
-                      await apiFetch(`/shops/${shopId}/qr/${primaryQr.id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ regenerate: true }),
-                      });
-                      toast({ title: 'QR Code regenerated — old link invalidated', tone: 'warning' });
-                      refetch();
+                      try {
+                        await apiFetch(`/shops/${shopId}/qr/${primaryQr.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ regenerate: true }),
+                        });
+                        toast({ title: 'QR Code regenerated — old link invalidated', tone: 'warning' });
+                        refetch();
+                      } catch (err) {
+                        toast({ title: 'Failed to regenerate QR', description: (err as Error).message, tone: 'error' });
+                      }
                     }}
                   >
                     <RefreshCw className="h-4 w-4" /> Regenerate QR
@@ -226,19 +238,23 @@ export function QrManagementPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await apiFetch(`/shops/${shopId}/qr`, {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    label: newLabel,
-                    branch_name: newBranch || null,
-                    printer_id: newPrinterId || null,
-                    is_primary: false,
-                  }),
-                });
-                setNewLabel('');
-                setNewBranch('');
-                toast({ title: 'Branch/Printer QR created', tone: 'success' });
-                refetch();
+                try {
+                  await apiFetch(`/shops/${shopId}/qr`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      label: newLabel,
+                      branch_name: newBranch || null,
+                      printer_id: newPrinterId || null,
+                      is_primary: false,
+                    }),
+                  });
+                  setNewLabel('');
+                  setNewBranch('');
+                  toast({ title: 'Branch/Printer QR created', tone: 'success' });
+                  refetch();
+                } catch (err) {
+                  toast({ title: 'Failed to create QR code', description: (err as Error).message, tone: 'error' });
+                }
               }}
               className="grid gap-3 sm:grid-cols-4"
             >
@@ -272,13 +288,28 @@ export function QrManagementPage() {
                   <div className="flex gap-1.5">
                     <Button
                       size="sm"
+                      variant="ghost"
+                      title="Copy QR URL"
+                      onClick={() => {
+                        navigator.clipboard.writeText(qr.target_url);
+                        toast({ title: 'QR URL copied', tone: 'success' });
+                      }}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      size="sm"
                       variant="outline"
                       onClick={async () => {
-                        await apiFetch(`/shops/${shopId}/qr/${qr.id}`, {
-                          method: 'PATCH',
-                          body: JSON.stringify({ enabled: !qr.enabled }),
-                        });
-                        refetch();
+                        try {
+                          await apiFetch(`/shops/${shopId}/qr/${qr.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ enabled: !qr.enabled }),
+                          });
+                          refetch();
+                        } catch (err) {
+                          toast({ title: 'Update failed', description: (err as Error).message, tone: 'error' });
+                        }
                       }}
                     >
                       {qr.enabled ? 'Disable' : 'Enable'}

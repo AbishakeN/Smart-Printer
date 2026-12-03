@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Building2,
   Database,
   HardDrive,
   Plus,
+  QrCode,
   ShieldCheck,
   Users,
   Activity,
@@ -434,6 +436,11 @@ export function SuperAdminPanel() {
                           <ExternalLink className="h-3.5 w-3.5" /> Open Portal
                         </Button>
                       </a>
+                      <Link to={`/?shop=${encodeURIComponent(shop.public_slug)}`}>
+                        <Button size="sm" variant="outline">
+                          <QrCode className="h-3.5 w-3.5" /> Kiosk QR
+                        </Button>
+                      </Link>
                       <Button
                         size="sm"
                         variant={shop.active ? 'outline' : 'success'}

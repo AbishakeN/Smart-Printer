@@ -235,7 +235,7 @@ export function SheetLayoutEditor({
                   !readOnly ? 'cursor-move' : ''
                 } ${
                   isSelected && !readOnly
-                    ? 'ring-2 ring-brand-600 shadow-md'
+                    ? 'ring-2 ring-[var(--color-primary)] shadow-md'
                     : layout.cuttingGuides
                     ? 'border border-dashed border-slate-400'
                     : 'border border-slate-200'
@@ -269,11 +269,11 @@ export function SheetLayoutEditor({
         </div>
 
         {/* Sheet Metadata & Pagination */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--color-text-secondary)]">
           <span>
-            Sheet: <strong>{layout.sheetWidthMm} × {layout.sheetHeightMm} mm</strong> ({layout.resolvedOrientation})
+            Sheet: <strong className="text-[var(--color-text-primary)]">{layout.sheetWidthMm} × {layout.sheetHeightMm} mm</strong> ({layout.resolvedOrientation})
             {selectedItem && (
-              <span className="ml-3 font-mono text-[11px] text-slate-500">
+              <span className="ml-3 font-mono text-[11px] text-[var(--color-text-secondary)]">
                 Item: X {selectedItem.xMm}mm, Y {selectedItem.yMm}mm · {selectedItem.widthMm}×{selectedItem.heightMm}mm
               </span>
             )}
