@@ -198,7 +198,7 @@ export function CameraScannerModal({
         analysisCanvasRef.current = document.createElement('canvas');
       }
       const c = analysisCanvasRef.current;
-      const scale = Math.min(1, 200 / Math.max(video.videoWidth, video.videoHeight));
+      const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight));
       c.width = Math.max(64, Math.round(video.videoWidth * scale));
       c.height = Math.max(64, Math.round(video.videoHeight * scale));
       const ctx = c.getContext('2d');
@@ -208,10 +208,10 @@ export function CameraScannerModal({
       const res = detectDocumentCorners(c);
       setLiveConfidence(res.confidence);
 
-      if (res.detected && res.confidence >= 0.55) {
+      if (res.detected && res.confidence >= 0.58) {
         setLiveCorners(res.corners);
         if (captureMode === 'auto') {
-          if (prevCornersRef.current && areCornersStable(prevCornersRef.current, res.corners, 0.045)) {
+          if (prevCornersRef.current && areCornersStable(prevCornersRef.current, res.corners, 0.04)) {
             stableTicksRef.current += 1;
           } else {
             stableTicksRef.current = 1;
@@ -230,7 +230,7 @@ export function CameraScannerModal({
         stableTicksRef.current = 0;
         setStabilityCount(0);
       }
-    }, 300);
+    }, 260);
 
     return () => window.clearInterval(timer);
   }, [open, stage, cameraError, captureMode, snapPhoto]);
@@ -238,7 +238,7 @@ export function CameraScannerModal({
   // Render cropped/enhanced hard copy preview when in review auto/preview mode
   useEffect(() => {
     if (stage !== 'review' || cutMode !== 'auto' || !capturedImg || !previewCanvasRef.current) return;
-    const rendered = renderEditedDocumentCanvas(capturedImg, editSettings, 560);
+    const rendered = renderEditedDocumentCanvas(capturedImg, editSettings, 1080);
     const target = previewCanvasRef.current;
     target.width = rendered.width;
     target.height = rendered.height;
@@ -267,7 +267,7 @@ export function CameraScannerModal({
     if (!capturedImg) return;
     setExporting(true);
     try {
-      const highRes = renderEditedDocumentCanvas(capturedImg, editSettings, 1500);
+      const highRes = renderEditedDocumentCanvas(capturedImg, editSettings, 2000);
       const blob = await new Promise<Blob>((resolve, reject) => {
         highRes.toBlob(
           (b) => (b ? resolve(b) : reject(new Error('Scan export failed'))),

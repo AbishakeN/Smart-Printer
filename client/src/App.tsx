@@ -24,11 +24,7 @@ import { SuperAdminPanel } from '@/pages/admin/SuperAdminPanel';
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 20_000,
-      refetchOnWindowFocus: false,
-    },
+    queries: { retry: 1, staleTime: 10_000 },
   },
 });
 

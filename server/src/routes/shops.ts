@@ -79,44 +79,60 @@ shopsRouter.get('/kiosk/default', async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
     const requestedShop = typeof req.query.shop === 'string' ? req.query.shop.trim() : '';
-
-    const { data: allActiveShops } = await supabase
-      .from('shops')
-      .select('*')
-      .eq('active', true)
-      .order('created_at', { ascending: true });
-
-    const activeList = (allActiveShops ?? []) as Array<Record<string, any>>;
     let shop: Record<string, any> | null = null;
 
     if (requestedShop) {
-      shop =
-        activeList.find(
-          (s) => s.id === requestedShop || String(s.public_slug).toLowerCase() === requestedShop.toLowerCase()
-        ) ?? null;
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedShop);
+      const { data } = await supabase
+        .from('shops')
+        .select('*')
+        .eq(isUuid ? 'id' : 'public_slug', requestedShop)
+        .eq('active', true)
+        .maybeSingle();
+      shop = data;
     }
 
     if (!shop && req.authUser?.shopId) {
-      shop = activeList.find((s) => s.id === req.authUser!.shopId) ?? null;
+      const { data } = await supabase
+        .from('shops')
+        .select('*')
+        .eq('id', req.authUser.shopId)
+        .eq('active', true)
+        .maybeSingle();
+      shop = data;
     }
 
     if (!shop) {
-      shop = activeList[0] ?? null;
+      const { data } = await supabase
+        .from('shops')
+        .select('*')
+        .eq('active', true)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      shop = data;
     }
 
     if (!shop) {
-      res.json({ shop: null, shops: [], qr: null });
+      res.json({ shop: null, qr: null });
       return;
     }
 
-    const { data: primaryQr } = await supabase
-      .from('shop_qr_codes')
-      .select('*')
-      .eq('shop_id', shop.id)
-      .eq('is_primary', true)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const [{ data: primaryQr }, { data: allActiveShops }] = await Promise.all([
+      supabase
+        .from('shop_qr_codes')
+        .select('*')
+        .eq('shop_id', shop.id)
+        .eq('is_primary', true)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from('shops')
+        .select('id, name, public_slug')
+        .eq('active', true)
+        .order('created_at', { ascending: true }),
+    ]);
 
     const targetUrl = resolveQrTargetUrl({
       storedUrl: primaryQr?.target_url,
@@ -129,7 +145,7 @@ shopsRouter.get('/kiosk/default', async (req, res, next) => {
     const artifacts = await generateQrArtifacts(targetUrl);
     res.json({
       shop,
-      shops: activeList.map((s) => ({ id: s.id, name: s.name, public_slug: s.public_slug })),
+      shops: allActiveShops ?? [],
       qr: {
         ...primaryQr,
         target_url: targetUrl,
@@ -427,7 +443,7 @@ shopsRouter.get('/:shopId/qr/:qrId/download', requireRole('super_admin', 'admin'
       return;
     }
 
-    const { pngBuffer } = await generateQrArtifacts(resolvedUrl, 1024);
+    const { pngBuffer } = await generateQrArtifacts(resolvedUrl);
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', `attachment; filename="${shop.public_slug}-qr.png"`);
     res.send(pngBuffer);

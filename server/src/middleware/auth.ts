@@ -43,53 +43,31 @@ export function verifySignedGuestToken(token: string | undefined): string | null
   return null;
 }
 
-const AUTH_CACHE_TTL_MS = 20_000;
-const authCache = new Map<string, { user: AuthUser | null; expiresAt: number }>();
-
-function hashTokenKey(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex');
-}
-
-export function invalidateAuthCache(): void {
-  authCache.clear();
-}
-
 export async function attachIdentity(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
     const authHeader = req.headers.authorization;
     if (authHeader?.startsWith('Bearer ')) {
       const token = authHeader.slice(7).trim();
       if (token) {
-        const key = hashTokenKey(token);
-        const now = Date.now();
-        const cached = authCache.get(key);
-        if (cached && cached.expiresAt > now) {
-          if (cached.user) req.authUser = cached.user;
-        } else {
-          const supabase = getSupabaseAdmin();
-          const { data, error } = await supabase.auth.getUser(token);
-          let resolvedUser: AuthUser | null = null;
-          if (!error && data.user) {
-            const { data: profile } = await supabase
-              .from('profiles')
-              .select('id, name, email, role, shop_id, active, can_print_approved')
-              .eq('id', data.user.id)
-              .single();
+        const supabase = getSupabaseAdmin();
+        const { data, error } = await supabase.auth.getUser(token);
+        if (!error && data.user) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('id, name, email, role, shop_id, active, can_print_approved')
+            .eq('id', data.user.id)
+            .single();
 
-            if (profile && profile.active) {
-              resolvedUser = {
-                id: profile.id,
-                email: profile.email,
-                name: profile.name,
-                role: profile.role as UserRole,
-                shopId: profile.shop_id,
-                canPrintApproved: Boolean(profile.can_print_approved),
-              };
-              req.authUser = resolvedUser;
-            }
+          if (profile && profile.active) {
+            req.authUser = {
+              id: profile.id,
+              email: profile.email,
+              name: profile.name,
+              role: profile.role as UserRole,
+              shopId: profile.shop_id,
+              canPrintApproved: Boolean(profile.can_print_approved),
+            };
           }
-          if (authCache.size > 500) authCache.clear();
-          authCache.set(key, { user: resolvedUser, expiresAt: now + AUTH_CACHE_TTL_MS });
         }
       }
     }

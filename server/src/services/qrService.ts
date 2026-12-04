@@ -1,44 +1,28 @@
 import QRCode from 'qrcode';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
-const qrArtifactCache = new Map<
-  string,
-  { pngDataUrl: string; pngBuffer: Buffer; svgString: string }
->();
-
-export async function generateQrArtifacts(
-  targetUrl: string,
-  width = 512
-): Promise<{
+export async function generateQrArtifacts(targetUrl: string): Promise<{
   pngDataUrl: string;
   pngBuffer: Buffer;
   svgString: string;
 }> {
-  const cacheKey = `${targetUrl}|${width}`;
-  const cached = qrArtifactCache.get(cacheKey);
-  if (cached) return cached;
-
-  const [pngBuffer, svgString] = await Promise.all([
-    QRCode.toBuffer(targetUrl, {
-      type: 'png',
-      width,
-      margin: 2,
-      errorCorrectionLevel: 'H',
-      color: { dark: '#0f172a', light: '#ffffff' },
-    }),
-    QRCode.toString(targetUrl, {
-      type: 'svg',
-      margin: 2,
-      errorCorrectionLevel: 'H',
-      color: { dark: '#0f172a', light: '#ffffff' },
-    }),
-  ]);
+  const pngBuffer = await QRCode.toBuffer(targetUrl, {
+    type: 'png',
+    width: 1024,
+    margin: 2,
+    errorCorrectionLevel: 'H',
+    color: { dark: '#0f172a', light: '#ffffff' },
+  });
 
   const pngDataUrl = `data:image/png;base64,${pngBuffer.toString('base64')}`;
-  const result = { pngDataUrl, pngBuffer, svgString };
-  if (qrArtifactCache.size > 200) qrArtifactCache.clear();
-  qrArtifactCache.set(cacheKey, result);
-  return result;
+  const svgString = await QRCode.toString(targetUrl, {
+    type: 'svg',
+    margin: 2,
+    errorCorrectionLevel: 'H',
+    color: { dark: '#0f172a', light: '#ffffff' },
+  });
+
+  return { pngDataUrl, pngBuffer, svgString };
 }
 
 export async function generateQrPosterPdf(options: {
@@ -47,7 +31,7 @@ export async function generateQrPosterPdf(options: {
   instructions: string;
   targetUrl: string;
 }): Promise<Buffer> {
-  const { pngBuffer } = await generateQrArtifacts(options.targetUrl, 1024);
+  const { pngBuffer } = await generateQrArtifacts(options.targetUrl);
   const pdfDoc = await PDFDocument.create();
   const page = pdfDoc.addPage([595.28, 841.89]); // A4
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
