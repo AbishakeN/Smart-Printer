@@ -13,7 +13,7 @@ import {
 } from '../config/env.js';
 import { resolvePublicAppBaseUrl, resolveQrTargetUrl } from '../config/origin.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
-import { requireRole } from '../middleware/auth.js';
+import { invalidateAuthCache, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from '../services/auditService.js';
 
@@ -335,6 +335,7 @@ superAdminRouter.patch('/users/:userId', async (req, res, next) => {
       .single();
 
     if (error || !data) throw new AppError(error?.message || 'User not found', 404);
+    invalidateAuthCache();
 
     await recordAuditLog({
       shopId: data.shop_id ?? null,

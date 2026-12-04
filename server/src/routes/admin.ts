@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getSupabaseAdmin } from '../config/supabase.js';
-import { assertShopAccess, requireRole } from '../middleware/auth.js';
+import { assertShopAccess, invalidateAuthCache, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { isLibreOfficeAvailable } from '../services/conversionService.js';
@@ -146,6 +146,7 @@ adminRouter.patch('/users/:userId', requireRole('super_admin', 'admin'), async (
       .select('*')
       .single();
     if (error || !data) throw new AppError(error?.message ?? 'User not found', 404);
+    invalidateAuthCache();
     res.json({ user: data });
   } catch (err) {
     next(err);

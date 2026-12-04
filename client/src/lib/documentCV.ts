@@ -20,38 +20,151 @@ export function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
+interface LineModel {
+  // Represents a*x + b*y + c = 0 (normalized so a^2 + b^2 = 1)
+  a: number;
+  b: number;
+  c: number;
+  inliers: number;
+}
+
+function fitRobustLine(points: Array<{ x: number; y: number }>, maxDist = 3.5): LineModel | null {
+  if (points.length < 4) return null;
+  let best: LineModel | null = null;
+
+  const n = points.length;
+  // Deterministic pair sampling across the rays to run in <1ms without randomness
+  const step = Math.max(1, Math.floor(n / 12));
+  for (let i = 0; i < n; i += step) {
+    for (let j = i + step; j < n; j += step) {
+      const p1 = points[i];
+      const p2 = points[j];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 6) continue;
+
+      const a = -dy / len;
+      const b = dx / len;
+      const c = -(a * p1.x + b * p1.y);
+
+      let inliers = 0;
+      for (let k = 0; k < n; k++) {
+        const d = Math.abs(a * points[k].x + b * points[k].y + c);
+        if (d <= maxDist) inliers++;
+      }
+
+      if (!best || inliers > best.inliers) {
+        best = { a, b, c, inliers };
+      }
+    }
+  }
+
+  if (!best || best.inliers < Math.max(3, Math.floor(n * 0.28))) return null;
+
+  // Refine line using least-squares over inlier points
+  const inlierPts = points.filter((p) => Math.abs(best!.a * p.x + best!.b * p.y + best!.c) <= maxDist);
+  if (inlierPts.length < 3) return best;
+
+  let mx = 0;
+  let my = 0;
+  for (const p of inlierPts) {
+    mx += p.x;
+    my += p.y;
+  }
+  mx /= inlierPts.length;
+  my /= inlierPts.length;
+
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const p of inlierPts) {
+    const ux = p.x - mx;
+    const uy = p.y - my;
+    sxx += ux * ux;
+    syy += uy * uy;
+    sxy += ux * uy;
+  }
+
+  const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  // Tangent direction is (cos theta, sin theta), so normal is (-sin theta, cos theta)
+  const a = -Math.sin(theta);
+  const b = Math.cos(theta);
+  const c = -(a * mx + b * my);
+  return { a, b, c, inliers: inlierPts.length };
+}
+
+function intersectLines(l1: LineModel, l2: LineModel): { x: number; y: number } | null {
+  const det = l1.a * l2.b - l2.a * l1.b;
+  if (Math.abs(det) < 1e-4) return null;
+  return {
+    x: (l1.b * l2.c - l2.b * l1.c) / det,
+    y: (l2.a * l1.c - l1.a * l2.c) / det,
+  };
+}
+
 /**
- * Automatic document boundary, 4-corner & skew detection using Sobel edge analysis
- * and extremal quadrilateral corner projection.
- * Falls back gracefully to a safe inset frame if contrast is too low.
+ * Fast, robust document boundary, 4-corner & skew detector.
+ * Uses contrast-normalized 3x3 smoothed Sobel edges + 4-side inward ray casting
+ * with RANSAC line fitting & intersection (falling back to quantile extremal quad).
  */
 export function detectDocumentCorners(source: HTMLImageElement | HTMLCanvasElement): DetectionResult {
-  const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
-  const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+  const isImg = typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement;
+  const srcW = isImg ? source.naturalWidth : source.width;
+  const srcH = isImg ? source.naturalHeight : source.height;
 
-  const maxDim = 280;
+  const fallbackCorners: DocumentCorners = {
+    topLeft: { x: 0.05, y: 0.05 },
+    topRight: { x: 0.95, y: 0.05 },
+    bottomRight: { x: 0.95, y: 0.95 },
+    bottomLeft: { x: 0.05, y: 0.95 },
+  };
+
+  if (!srcW || !srcH) {
+    return { corners: fallbackCorners, detected: false, confidence: 0, estimatedSkewDeg: 0 };
+  }
+
+  const maxDim = 180;
   const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
-  const w = Math.max(32, Math.round(srcW * scale));
-  const h = Math.max(32, Math.round(srcH * scale));
+  const w = Math.max(36, Math.round(srcW * scale));
+  const h = Math.max(36, Math.round(srcH * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { corners: fallbackCorners, detected: false, confidence: 0, estimatedSkewDeg: 0 };
+  }
   ctx.drawImage(source, 0, 0, w, h);
 
   const { data } = ctx.getImageData(0, 0, w, h);
-  const gray = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) {
+  const totalPx = w * h;
+  const gray = new Float32Array(totalPx);
+
+  let minL = 255;
+  let maxL = 0;
+  for (let i = 0; i < totalPx; i++) {
     const idx = i * 4;
-    gray[i] = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+    const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+    gray[i] = lum;
+    if (lum < minL) minL = lum;
+    if (lum > maxL) maxL = lum;
   }
 
-  // Box-blur 3x3 luminance to suppress paper grain and camera sensor noise before Sobel
-  const smooth = new Float32Array(w * h);
+  // Contrast-stretch luminance so low-contrast lighting still reveals document borders
+  const span = Math.max(24, maxL - minL);
+  const invSpan = 255 / span;
+  for (let i = 0; i < totalPx; i++) {
+    gray[i] = (gray[i] - minL) * invSpan;
+  }
+
+  // 3x3 box smooth to remove paper texture & camera grain
+  const smooth = new Float32Array(totalPx);
   for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
     for (let x = 1; x < w - 1; x++) {
-      const i = y * w + x;
+      const i = row + x;
       smooth[i] =
         (gray[i - w - 1] +
           gray[i - w] +
@@ -61,19 +174,19 @@ export function detectDocumentCorners(source: HTMLImageElement | HTMLCanvasEleme
           gray[i + 1] +
           gray[i + w - 1] +
           gray[i + w] +
-          gray[i + w + 1]) /
-        9;
+          gray[i + w + 1]) *
+        0.111111;
     }
   }
 
-  // Compute Sobel gradient magnitudes & collect strong edge points
-  const edgePoints: Array<{ x: number; y: number; mag: number }> = [];
+  // Compute Sobel gradient magnitude
+  const mags = new Float32Array(totalPx);
   let magSum = 0;
-  const mags = new Float32Array(w * h);
-
+  let maxMag = 0;
   for (let y = 2; y < h - 2; y++) {
+    const row = y * w;
     for (let x = 2; x < w - 2; x++) {
-      const i = y * w + x;
+      const i = row + x;
       const gx =
         -smooth[i - w - 1] +
         smooth[i - w + 1] -
@@ -91,91 +204,147 @@ export function detectDocumentCorners(source: HTMLImageElement | HTMLCanvasEleme
       const mag = Math.hypot(gx, gy);
       mags[i] = mag;
       magSum += mag;
+      if (mag > maxMag) maxMag = mag;
     }
   }
 
-  const meanMag = magSum / (w * h);
-  const threshold = Math.max(42, meanMag * 2.25);
+  const meanMag = magSum / totalPx;
+  const edgeThreshold = Math.max(28, Math.min(maxMag * 0.35, meanMag * 2.1));
+  const margin = Math.max(4, Math.round(Math.min(w, h) * 0.03));
 
-  for (let y = 6; y < h - 6; y++) {
-    for (let x = 6; x < w - 6; x++) {
-      const mag = mags[y * w + x];
-      if (mag > threshold) {
-        edgePoints.push({ x, y, mag });
+  // Cast inward rays from all 4 borders to trace the outer document boundary (ignoring interior text!)
+  const raySamples = 28;
+  const topHits: Array<{ x: number; y: number }> = [];
+  const bottomHits: Array<{ x: number; y: number }> = [];
+  const leftHits: Array<{ x: number; y: number }> = [];
+  const rightHits: Array<{ x: number; y: number }> = [];
+
+  for (let s = 0; s < raySamples; s++) {
+    const frac = 0.1 + (0.8 * s) / (raySamples - 1);
+    const rx = Math.round(frac * (w - 1));
+    const ry = Math.round(frac * (h - 1));
+
+    // Top -> down (stop at first outer boundary edge in top half)
+    for (let y = margin; y < Math.floor(h * 0.55); y++) {
+      if (mags[y * w + rx] > edgeThreshold) {
+        topHits.push({ x: rx, y });
+        break;
+      }
+    }
+    // Bottom -> up
+    for (let y = h - margin - 1; y > Math.floor(h * 0.45); y--) {
+      if (mags[y * w + rx] > edgeThreshold) {
+        bottomHits.push({ x: rx, y });
+        break;
+      }
+    }
+    // Left -> right
+    for (let x = margin; x < Math.floor(w * 0.55); x++) {
+      if (mags[ry * w + x] > edgeThreshold) {
+        leftHits.push({ x, y: ry });
+        break;
+      }
+    }
+    // Right -> left
+    for (let x = w - margin - 1; x > Math.floor(w * 0.45); x--) {
+      if (mags[ry * w + x] > edgeThreshold) {
+        rightHits.push({ x, y: ry });
+        break;
       }
     }
   }
 
-  const fallbackCorners: DocumentCorners = {
-    topLeft: { x: 0.04, y: 0.04 },
-    topRight: { x: 0.96, y: 0.04 },
-    bottomRight: { x: 0.96, y: 0.96 },
-    bottomLeft: { x: 0.04, y: 0.96 },
-  };
+  const topLine = fitRobustLine(topHits);
+  const bottomLine = fitRobustLine(bottomHits);
+  const leftLine = fitRobustLine(leftHits);
+  const rightLine = fitRobustLine(rightHits);
 
-  if (edgePoints.length < 40) {
-    return { corners: fallbackCorners, detected: false, confidence: 0.15, estimatedSkewDeg: 0 };
-  }
+  let corners: DocumentCorners | null = null;
+  let confidence = 0;
 
-  // Find extremal quadrilateral corners via (x+y) and (x-y) projections
-  let tl = edgePoints[0];
-  let br = edgePoints[0];
-  let tr = edgePoints[0];
-  let bl = edgePoints[0];
+  if (topLine && bottomLine && leftLine && rightLine) {
+    const tl = intersectLines(topLine, leftLine);
+    const tr = intersectLines(topLine, rightLine);
+    const br = intersectLines(bottomLine, rightLine);
+    const bl = intersectLines(bottomLine, leftLine);
 
-  let minSum = Infinity;
-  let maxSum = -Infinity;
-  let maxDiff = -Infinity;
-  let minDiff = Infinity;
-
-  for (const pt of edgePoints) {
-    const sum = pt.x + pt.y;
-    const diff = pt.x - pt.y;
-    if (sum < minSum) {
-      minSum = sum;
-      tl = pt;
-    }
-    if (sum > maxSum) {
-      maxSum = sum;
-      br = pt;
-    }
-    if (diff > maxDiff) {
-      maxDiff = diff;
-      tr = pt;
-    }
-    if (diff < minDiff) {
-      minDiff = diff;
-      bl = pt;
+    if (tl && tr && br && bl) {
+      const candidate: DocumentCorners = {
+        topLeft: { x: clamp01(tl.x / w), y: clamp01(tl.y / h) },
+        topRight: { x: clamp01(tr.x / w), y: clamp01(tr.y / h) },
+        bottomRight: { x: clamp01(br.x / w), y: clamp01(br.y / h) },
+        bottomLeft: { x: clamp01(bl.x / w), y: clamp01(bl.y / h) },
+      };
+      const area = quadArea(candidate);
+      if (isValidConvexQuad(candidate) && area >= 0.1 && area <= 0.96) {
+        corners = candidate;
+        const inlierRatio =
+          (topLine.inliers + bottomLine.inliers + leftLine.inliers + rightLine.inliers) /
+          (raySamples * 4);
+        confidence = Math.min(0.98, 0.58 + inlierRatio * 0.42);
+      }
     }
   }
 
-  const norm = (pt: { x: number; y: number }): Point2D => ({
-    x: clamp01(pt.x / w),
-    y: clamp01(pt.y / h),
-  });
+  // Fallback: quantile-filtered extremal projection over all boundary hits
+  if (!corners) {
+    const allHits = [...topHits, ...bottomHits, ...leftHits, ...rightHits];
+    if (allHits.length < 16) {
+      return { corners: fallbackCorners, detected: false, confidence: 0.15, estimatedSkewDeg: 0 };
+    }
 
-  const corners: DocumentCorners = {
-    topLeft: norm(tl),
-    topRight: norm(tr),
-    bottomRight: norm(br),
-    bottomLeft: norm(bl),
-  };
+    let tl = allHits[0];
+    let br = allHits[0];
+    let tr = allHits[0];
+    let bl = allHits[0];
+    let minSum = Infinity;
+    let maxSum = -Infinity;
+    let maxDiff = -Infinity;
+    let minDiff = Infinity;
 
-  // Validate area and convexity
-  const area = quadArea(corners);
-  if (area < 0.12 || area > 0.99) {
-    return { corners: fallbackCorners, detected: false, confidence: 0.25, estimatedSkewDeg: 0 };
+    for (const pt of allHits) {
+      const sum = pt.x + pt.y;
+      const diff = pt.x - pt.y;
+      if (sum < minSum) {
+        minSum = sum;
+        tl = pt;
+      }
+      if (sum > maxSum) {
+        maxSum = sum;
+        br = pt;
+      }
+      if (diff > maxDiff) {
+        maxDiff = diff;
+        tr = pt;
+      }
+      if (diff < minDiff) {
+        minDiff = diff;
+        bl = pt;
+      }
+    }
+
+    const candidate: DocumentCorners = {
+      topLeft: { x: clamp01(tl.x / w), y: clamp01(tl.y / h) },
+      topRight: { x: clamp01(tr.x / w), y: clamp01(tr.y / h) },
+      bottomRight: { x: clamp01(br.x / w), y: clamp01(br.y / h) },
+      bottomLeft: { x: clamp01(bl.x / w), y: clamp01(bl.y / h) },
+    };
+    const area = quadArea(candidate);
+    if (!isValidConvexQuad(candidate) || area < 0.12 || area > 0.96) {
+      return { corners: fallbackCorners, detected: false, confidence: 0.25, estimatedSkewDeg: 0 };
+    }
+    corners = candidate;
+    confidence = Math.min(0.86, 0.5 + area * 0.35);
   }
 
-  // Estimate skew from top edge
   const dx = (corners.topRight.x - corners.topLeft.x) * srcW;
   const dy = (corners.topRight.y - corners.topLeft.y) * srcH;
-  const skew = Math.round((Math.atan2(dy, Math.max(1, dx)) * 180) / Math.PI * 10) / 10;
+  const skew = Math.round(((Math.atan2(dy, Math.max(1, dx)) * 180) / Math.PI) * 10) / 10;
 
   return {
     corners,
     detected: true,
-    confidence: Math.min(0.95, 0.5 + area * 0.45),
+    confidence,
     estimatedSkewDeg: Math.abs(skew) <= 25 ? -skew : 0,
   };
 }
@@ -186,10 +355,11 @@ export function detectDocumentCorners(source: HTMLImageElement | HTMLCanvasEleme
 export function warpPerspectiveToCanvas(
   source: HTMLImageElement | HTMLCanvasElement,
   corners: DocumentCorners,
-  maxOutputDim = 1600
+  maxOutputDim = 1500
 ): HTMLCanvasElement {
-  const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
-  const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+  const isImg = typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement;
+  const srcW = isImg ? source.naturalWidth : source.width;
+  const srcH = isImg ? source.naturalHeight : source.height;
 
   const p0 = { x: corners.topLeft.x * srcW, y: corners.topLeft.y * srcH };
   const p1 = { x: corners.topRight.x * srcW, y: corners.topRight.y * srcH };
@@ -222,7 +392,6 @@ export function warpPerspectiveToCanvas(
   const dstImg = dstCtx.createImageData(dstW, dstH);
   const dstData = dstImg.data;
 
-  // Compute homography mapping destination (u,v) -> source (x,y)
   const h = computeHomography(
     [
       { x: 0, y: 0 },
@@ -233,32 +402,48 @@ export function warpPerspectiveToCanvas(
     [p0, p1, p2, p3]
   );
 
+  const h0 = h[0], h1 = h[1], h2 = h[2];
+  const h3 = h[3], h4 = h[4], h5 = h[5];
+  const h6 = h[6], h7 = h[7];
+  const maxX = srcW - 1;
+  const maxY = srcH - 1;
+  const rowStride = srcW * 4;
+
+  // Unrolled RGB bilinear warp for ~3x faster frame response
   for (let v = 0; v < dstH; v++) {
+    const baseNumX = h1 * v + h2;
+    const baseNumY = h4 * v + h5;
+    const baseDenom = h7 * v + 1;
+    let dstIdx = v * dstW * 4;
+
     for (let u = 0; u < dstW; u++) {
-      const denom = h[6] * u + h[7] * v + 1;
-      const sx = (h[0] * u + h[1] * v + h[2]) / denom;
-      const sy = (h[3] * u + h[4] * v + h[5]) / denom;
+      const denom = h6 * u + baseDenom;
+      const sx = (h0 * u + baseNumX) / denom;
+      const sy = (h3 * u + baseNumY) / denom;
 
-      const x0 = Math.floor(sx);
-      const y0 = Math.floor(sy);
-      const dstIdx = (v * dstW + u) * 4;
+      const x0 = sx | 0;
+      const y0 = sy | 0;
 
-      if (x0 >= 0 && x0 < srcW - 1 && y0 >= 0 && y0 < srcH - 1) {
+      if (sx >= 0 && x0 < maxX && sy >= 0 && y0 < maxY) {
         const fx = sx - x0;
         const fy = sy - y0;
-        const i00 = (y0 * srcW + x0) * 4;
+        const invFx = 1 - fx;
+        const invFy = 1 - fy;
+        const w00 = invFx * invFy;
+        const w10 = fx * invFy;
+        const w01 = invFx * fy;
+        const w11 = fx * fy;
+
+        const i00 = y0 * rowStride + x0 * 4;
         const i10 = i00 + 4;
-        const i01 = i00 + srcW * 4;
+        const i01 = i00 + rowStride;
         const i11 = i01 + 4;
 
-        for (let c = 0; c < 3; c++) {
-          const val =
-            srcData[i00 + c] * (1 - fx) * (1 - fy) +
-            srcData[i10 + c] * fx * (1 - fy) +
-            srcData[i01 + c] * (1 - fx) * fy +
-            srcData[i11 + c] * fx * fy;
-          dstData[dstIdx + c] = Math.round(val);
-        }
+        dstData[dstIdx] = (srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11) | 0;
+        dstData[dstIdx + 1] =
+          (srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11) | 0;
+        dstData[dstIdx + 2] =
+          (srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11) | 0;
         dstData[dstIdx + 3] = 255;
       } else {
         dstData[dstIdx] = 255;
@@ -266,6 +451,7 @@ export function warpPerspectiveToCanvas(
         dstData[dstIdx + 2] = 255;
         dstData[dstIdx + 3] = 255;
       }
+      dstIdx += 4;
     }
   }
 
@@ -279,9 +465,8 @@ export function warpPerspectiveToCanvas(
 export function renderEditedDocumentCanvas(
   sourceImg: HTMLImageElement,
   edit: EditSettings,
-  maxPreviewDim = 1200
+  maxPreviewDim = 720
 ): HTMLCanvasElement {
-  // 1. Optional perspective warp if corners are set
   let working: HTMLCanvasElement;
   if (edit.corners) {
     working = warpPerspectiveToCanvas(sourceImg, edit.corners, maxPreviewDim);
@@ -293,7 +478,6 @@ export function renderEditedDocumentCanvas(
     working.getContext('2d')!.drawImage(sourceImg, 0, 0, working.width, working.height);
   }
 
-  // 2. Crop
   if (edit.crop) {
     const cx = Math.max(0, Math.round(edit.crop.x * working.width));
     const cy = Math.max(0, Math.round(edit.crop.y * working.height));
@@ -306,7 +490,6 @@ export function renderEditedDocumentCanvas(
     working = cropped;
   }
 
-  // 3. Rotation + Straighten
   const totalDeg = (edit.rotationDeg || 0) + (edit.straightenDeg || 0);
   if (Math.abs(totalDeg) > 0.05) {
     const rad = (totalDeg * Math.PI) / 180;
@@ -326,66 +509,69 @@ export function renderEditedDocumentCanvas(
     working = rotCanvas;
   }
 
-  // 4. Pixel-level adjustments (brightness, contrast, saturation, sharpness, filters, white-bg cleanup)
-  const ctx = working.getContext('2d')!;
-  const imgData = ctx.getImageData(0, 0, working.width, working.height);
-  const d = imgData.data;
+  const hasColorEdits =
+    (edit.brightness || 0) !== 0 ||
+    (edit.contrast || 0) !== 0 ||
+    (edit.saturation || 0) !== 0 ||
+    edit.filter !== 'original' ||
+    edit.whiteBackgroundCleanup;
 
-  const brightnessOffset = (edit.brightness || 0) * 2.55;
-  const contrastFactor = Math.pow((100 + (edit.contrast || 0)) / 100, 2);
-  const satFactor = Math.max(0, 1 + (edit.saturation || 0) / 100);
-  const enhance = edit.filter === 'document_enhance' || edit.whiteBackgroundCleanup;
-  const grayscale = edit.filter === 'grayscale';
-  const bw = edit.filter === 'bw_high_contrast';
+  if (hasColorEdits) {
+    const ctx = working.getContext('2d')!;
+    const imgData = ctx.getImageData(0, 0, working.width, working.height);
+    const d = imgData.data;
 
-  for (let i = 0; i < d.length; i += 4) {
-    let r = d[i];
-    let g = d[i + 1];
-    let b = d[i + 2];
+    const brightnessOffset = (edit.brightness || 0) * 2.55;
+    const contrastFactor = Math.pow((100 + (edit.contrast || 0)) / 100, 2);
+    const satFactor = Math.max(0, 1 + (edit.saturation || 0) / 100);
+    const enhance = edit.filter === 'document_enhance' || edit.whiteBackgroundCleanup;
+    const grayscale = edit.filter === 'grayscale';
+    const bw = edit.filter === 'bw_high_contrast';
 
-    // Brightness + Contrast
-    r = (r + brightnessOffset - 128) * contrastFactor + 128;
-    g = (g + brightnessOffset - 128) * contrastFactor + 128;
-    b = (b + brightnessOffset - 128) * contrastFactor + 128;
+    for (let i = 0; i < d.length; i += 4) {
+      let r = (d[i] + brightnessOffset - 128) * contrastFactor + 128;
+      let g = (d[i + 1] + brightnessOffset - 128) * contrastFactor + 128;
+      let b = (d[i + 2] + brightnessOffset - 128) * contrastFactor + 128;
 
-    // Saturation
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    r = lum + (r - lum) * satFactor;
-    g = lum + (g - lum) * satFactor;
-    b = lum + (b - lum) * satFactor;
-
-    // Document Enhance / White Background Cleanup
-    if (enhance) {
-      const l = 0.299 * r + 0.587 * g + 0.114 * b;
-      if (l > 175) {
-        r = 252;
-        g = 252;
-        b = 252;
-      } else {
-        r = (r - 128) * 1.25 + 118;
-        g = (g - 128) * 1.25 + 118;
-        b = (b - 128) * 1.25 + 118;
+      if (satFactor !== 1) {
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = lum + (r - lum) * satFactor;
+        g = lum + (g - lum) * satFactor;
+        b = lum + (b - lum) * satFactor;
       }
+
+      if (enhance) {
+        const l = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (l > 175) {
+          r = 252;
+          g = 252;
+          b = 252;
+        } else {
+          r = (r - 128) * 1.25 + 118;
+          g = (g - 128) * 1.25 + 118;
+          b = (b - 128) * 1.25 + 118;
+        }
+      }
+
+      if (grayscale) {
+        const grayVal = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = g = b = grayVal;
+      } else if (bw) {
+        const grayVal = 0.299 * r + 0.587 * g + 0.114 * b;
+        const bit = grayVal > 148 ? 255 : 0;
+        r = g = b = bit;
+      }
+
+      d[i] = clampByte(r);
+      d[i + 1] = clampByte(g);
+      d[i + 2] = clampByte(b);
     }
 
-    if (grayscale) {
-      const grayVal = 0.299 * r + 0.587 * g + 0.114 * b;
-      r = g = b = grayVal;
-    } else if (bw) {
-      const grayVal = 0.299 * r + 0.587 * g + 0.114 * b;
-      const bit = grayVal > 148 ? 255 : 0;
-      r = g = b = bit;
-    }
-
-    d[i] = clampByte(r);
-    d[i + 1] = clampByte(g);
-    d[i + 2] = clampByte(b);
+    ctx.putImageData(imgData, 0, 0);
   }
 
-  ctx.putImageData(imgData, 0, 0);
-
   if (edit.sharpness && edit.sharpness > 0) {
-    applySharpen(ctx, working.width, working.height, edit.sharpness / 100);
+    applySharpen(working.getContext('2d')!, working.width, working.height, edit.sharpness / 100);
   }
 
   return working;
@@ -448,6 +634,15 @@ function solveLinearSystem(A: number[][], b: number[]): number[] {
     }
   }
   return M.map((row) => row[n]);
+}
+
+function isValidConvexQuad(c: DocumentCorners): boolean {
+  return (
+    c.topLeft.x < c.topRight.x &&
+    c.bottomLeft.x < c.bottomRight.x &&
+    c.topLeft.y < c.bottomLeft.y &&
+    c.topRight.y < c.bottomRight.y
+  );
 }
 
 function quadArea(c: DocumentCorners): number {
