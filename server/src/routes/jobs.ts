@@ -93,15 +93,14 @@ async function invalidateApprovalsIfNeeded(
 
 async function recomputeAndSaveLayout(jobId: string): Promise<void> {
   const supabase = getSupabaseAdmin();
-  const [{ data: job }, { data: files }] = await Promise.all([
-    supabase.from('print_jobs').select('*').eq('id', jobId).single(),
-    supabase
-      .from('print_job_files')
-      .select('*')
-      .eq('job_id', jobId)
-      .order('sequence_number', { ascending: true }),
-  ]);
+  const { data: job } = await supabase.from('print_jobs').select('*').eq('id', jobId).single();
   if (!job) return;
+
+  const { data: files } = await supabase
+    .from('print_job_files')
+    .select('*')
+    .eq('job_id', jobId)
+    .order('sequence_number', { ascending: true });
 
   const fileList = (files ?? []) as PrintJobFile[];
   const sourceSpecs = [];
@@ -359,12 +358,11 @@ jobsRouter.post(
         const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
         const originalPath = `${job.shop_id}/${jobId}/original/${fileUuid}-${safeName}`;
 
+        await uploadPrivateObject(originalPath, file.buffer, file.mimetype || 'application/octet-stream');
+
         const processed = await processUploadedDocument(file.buffer, ext, file.originalname);
         const processedPath = `${job.shop_id}/${jobId}/processed/${fileUuid}.${processed.processedExt}`;
-        await Promise.all([
-          uploadPrivateObject(originalPath, file.buffer, file.mimetype || 'application/octet-stream'),
-          uploadPrivateObject(processedPath, processed.processedBuffer, processed.processedMime),
-        ]);
+        await uploadPrivateObject(processedPath, processed.processedBuffer, processed.processedMime);
 
         const { data: fileRow, error } = await supabase
           .from('print_job_files')
@@ -406,17 +404,11 @@ jobsRouter.post(
       }
 
       const enriched = await Promise.all(
-        insertedFiles.map(async (f) => {
-          const [signed_original_url, signed_processed_url] = await Promise.all([
-            createSignedAccessUrl(f.original_path),
-            createSignedAccessUrl(f.processed_path),
-          ]);
-          return {
-            ...f,
-            signed_original_url,
-            signed_processed_url,
-          };
-        })
+        insertedFiles.map(async (f) => ({
+          ...f,
+          signed_original_url: await createSignedAccessUrl(f.original_path),
+          signed_processed_url: await createSignedAccessUrl(f.processed_path),
+        }))
       );
 
       res.status(201).json({ files: enriched });
@@ -443,22 +435,15 @@ jobsRouter.get('/:jobId', requireCustomerOrOperator, async (req, res, next) => {
       supabase.from('print_job_edits').select('*').eq('job_id', jobId).order('created_at', { ascending: false }).limit(20),
     ]);
 
-    const [filesWithUrls, previewUrl] = await Promise.all([
-      Promise.all(
-        (files ?? []).map(async (f) => {
-          const [signed_original_url, signed_processed_url] = await Promise.all([
-            createSignedAccessUrl(f.original_path),
-            createSignedAccessUrl(f.processed_path),
-          ]);
-          return {
-            ...f,
-            signed_original_url,
-            signed_processed_url,
-          };
-        })
-      ),
-      createSignedAccessUrl(job.preview_path),
-    ]);
+    const filesWithUrls = await Promise.all(
+      (files ?? []).map(async (f) => ({
+        ...f,
+        signed_original_url: await createSignedAccessUrl(f.original_path),
+        signed_processed_url: await createSignedAccessUrl(f.processed_path),
+      }))
+    );
+
+    const previewUrl = await createSignedAccessUrl(job.preview_path);
 
     res.json({
       job: { ...job, signed_preview_url: previewUrl },

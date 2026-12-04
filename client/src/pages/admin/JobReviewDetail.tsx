@@ -142,13 +142,7 @@ export function JobReviewDetail() {
   const handleReviewDecision = async (decision: 'approved' | 'rejected' | 'changes_requested') => {
     setBusy(true);
     try {
-      await apiFetch(`/jobs/${job.id}/config`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          printSettings,
-          layoutSettings,
-        }),
-      });
+      await saveAdminAdjustments(printSettings, layoutSettings);
       await apiFetch(`/jobs/${job.id}/review`, {
         method: 'POST',
         body: JSON.stringify({ decision, notes: notes.trim() || undefined }),
