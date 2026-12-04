@@ -83,7 +83,7 @@ export function DocumentEditor({
 
   useEffect(() => {
     if (!sourceImg || mode !== 'preview' || !previewCanvasRef.current) return;
-    const rendered = renderEditedDocumentCanvas(sourceImg, settings, 960);
+    const rendered = renderEditedDocumentCanvas(sourceImg, settings, 600);
     const target = previewCanvasRef.current;
     target.width = rendered.width;
     target.height = rendered.height;
@@ -134,7 +134,7 @@ export function DocumentEditor({
 
   const handleSave = async () => {
     if (!sourceImg) return;
-    const highRes = renderEditedDocumentCanvas(sourceImg, settings, 1800);
+    const highRes = renderEditedDocumentCanvas(sourceImg, settings, 1500);
     const blob = await new Promise<Blob>((resolve, reject) => {
       highRes.toBlob((b) => (b ? resolve(b) : reject(new Error('Export failed'))), 'image/png', 0.95);
     });
