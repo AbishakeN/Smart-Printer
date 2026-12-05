@@ -82,6 +82,11 @@ export function ShopDisplayKiosk() {
             </div>
           )}
           <ThemeToggle />
+          <Link to="/pricing">
+            <Button variant="outline" size="sm">
+              Pricing & Plans
+            </Button>
+          </Link>
           <Link to="/admin">
             <Button variant="secondary" size="sm">
               <Lock className="h-3.5 w-3.5" /> Shop Admin Panel

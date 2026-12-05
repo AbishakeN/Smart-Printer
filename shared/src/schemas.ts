@@ -178,3 +178,26 @@ export const printerSchema = z.object({
     maxDpi: z.number().int().min(150).max(4800),
   }),
 });
+
+export const subscriptionPlanIdSchema = z.enum(['monthly', 'yearly', 'lifetime']);
+
+export const createSubscriptionOrderSchema = z.object({
+  planId: subscriptionPlanIdSchema,
+  customerPhone: z
+    .string()
+    .trim()
+    .regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'),
+  actionType: z.enum(['purchase', 'upgrade', 'renew']).optional(),
+});
+
+export const renewSubscriptionSchema = z.object({
+  customerPhone: z
+    .string()
+    .trim()
+    .regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number'),
+});
+
+export const adminUpdateSubscriptionStatusSchema = z.object({
+  status: z.enum(['active', 'expired', 'cancelled', 'suspended']),
+  reason: z.string().trim().min(3).max(500),
+});

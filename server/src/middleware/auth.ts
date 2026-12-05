@@ -19,6 +19,7 @@ declare global {
       authUser?: AuthUser;
       guestSessionId?: string;
       isPrintAgent?: boolean;
+      rawBody?: string;
     }
   }
 }

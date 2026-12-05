@@ -29,6 +29,10 @@ interface LocalDatabaseState {
   print_queue: Row[];
   notifications: Row[];
   audit_logs: Row[];
+  subscription_plans: Row[];
+  user_subscriptions: Row[];
+  subscription_transactions: Row[];
+  webhook_events: Row[];
 }
 
 const EMPTY_STATE: LocalDatabaseState = {
@@ -46,6 +50,10 @@ const EMPTY_STATE: LocalDatabaseState = {
   print_queue: [],
   notifications: [],
   audit_logs: [],
+  subscription_plans: [],
+  user_subscriptions: [],
+  subscription_transactions: [],
+  webhook_events: [],
 };
 
 const TABLE_DEFAULTS: Partial<Record<keyof LocalDatabaseState, Row>> = {
@@ -57,9 +65,14 @@ const TABLE_DEFAULTS: Partial<Record<keyof LocalDatabaseState, Row>> = {
   print_jobs: { status: 'uploaded', page_count: 1, sheet_count: 1, copies: 1, current_version: 1 },
   print_job_files: { page_count: 1, sequence_number: 1, side: 'single', edit_settings: {} },
   notifications: { read: false, type: 'info' },
+  subscription_plans: { active: true, is_lifetime: false, currency: 'INR', features: [] },
+  user_subscriptions: { status: 'pending', is_lifetime: false, currency: 'INR', amount_paid: 0, payment_status: 'pending', webhook_status: 'not_received' },
+  subscription_transactions: { currency: 'INR', action_type: 'purchase', payment_status: 'pending', webhook_status: 'not_received', raw_gateway_payload: {} },
+  webhook_events: { provider: 'cashfree', signature_valid: false, processing_status: 'received', payload: {} },
 };
 
-const DB_FILE = path.join(env.LOCAL_DATA_DIR, 'db.json');
+const workerSuffix = process.env.VITEST_WORKER_ID ? `.worker-${process.env.VITEST_WORKER_ID}` : '';
+const DB_FILE = path.join(env.LOCAL_DATA_DIR, `db${workerSuffix}.json`);
 
 function ensureDirs(): void {
   fs.mkdirSync(env.LOCAL_DATA_DIR, { recursive: true });

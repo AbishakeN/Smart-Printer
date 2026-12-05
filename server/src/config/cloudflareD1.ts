@@ -22,6 +22,9 @@ const JSON_COLUMNS = new Set([
   'approved_layout',
   'metadata',
   'details',
+  'features',
+  'raw_gateway_payload',
+  'payload',
 ]);
 
 const BOOLEAN_COLUMNS = new Set([
@@ -32,6 +35,8 @@ const BOOLEAN_COLUMNS = new Set([
   'can_print_approved',
   'is_default',
   'read',
+  'is_lifetime',
+  'signature_valid',
 ]);
 
 const TABLE_DEFAULTS: Record<string, Row> = {
@@ -43,6 +48,10 @@ const TABLE_DEFAULTS: Record<string, Row> = {
   print_jobs: { status: 'uploaded', page_count: 1, sheet_count: 1, copies: 1, current_version: 1 },
   print_job_files: { page_count: 1, sequence_number: 1, side: 'single', edit_settings: {} },
   notifications: { read: 0, type: 'info' },
+  subscription_plans: { active: 1, is_lifetime: 0, currency: 'INR', features: [] },
+  user_subscriptions: { status: 'pending', is_lifetime: 0, currency: 'INR', amount_paid: 0, payment_status: 'pending', webhook_status: 'not_received' },
+  subscription_transactions: { currency: 'INR', action_type: 'purchase', payment_status: 'pending', webhook_status: 'not_received', raw_gateway_payload: {} },
+  webhook_events: { provider: 'cashfree', signature_valid: 0, processing_status: 'received', payload: {} },
 };
 
 const UPSERT_CONFLICTS: Record<string, string> = {
@@ -51,6 +60,9 @@ const UPSERT_CONFLICTS: Record<string, string> = {
   profiles: 'id',
   shop_services: 'shop_id,service_type',
   print_jobs: 'job_number',
+  subscription_plans: 'id',
+  subscription_transactions: 'cashfree_order_id',
+  webhook_events: 'event_key',
 };
 
 function sanitizeIdent(ident: string): string {

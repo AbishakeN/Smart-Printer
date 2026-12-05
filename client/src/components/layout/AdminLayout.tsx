@@ -21,6 +21,7 @@ import {
   Search,
   Bell,
   ChevronDown,
+  CreditCard,
 } from 'lucide-react';
 import type { NotificationItem } from '@smartprint/shared';
 import { useAuth } from '@/hooks/useAuth';
@@ -39,6 +40,7 @@ const adminNav = [
   { label: 'QR Code Management', to: '/admin/qr', icon: QrCode },
   { label: 'Printing Services', to: '/admin/services', icon: Layers },
   { label: 'Users & Staff', to: '/admin/users', icon: Users },
+  { label: 'Subscriptions', to: '/admin/subscriptions', icon: CreditCard },
   { label: 'Reports', to: '/admin/reports', icon: BarChart3 },
   { label: 'Settings', to: '/admin/settings', icon: Settings },
 ];
@@ -146,6 +148,13 @@ export function AdminLayout({
         </nav>
 
         <div className="space-y-2 border-t border-[var(--color-border)] p-3">
+          <Link
+            to="/subscription"
+            className="flex items-center gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs font-semibold text-[var(--color-text-primary)] transition hover:bg-[var(--color-surface-subtle)]"
+          >
+            <CreditCard className="h-4 w-4 text-[var(--color-primary)]" />
+            My Subscription
+          </Link>
           <Link
             to={user?.shopId ? `/?shop=${encodeURIComponent(user.shopId)}` : '/'}
             className="flex items-center gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-xs font-semibold text-[var(--color-text-primary)] transition hover:opacity-90"

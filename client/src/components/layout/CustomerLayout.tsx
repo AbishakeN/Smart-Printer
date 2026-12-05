@@ -69,6 +69,20 @@ export function CustomerLayout({
               })}
             </nav>
             <ThemeToggle />
+            <Link
+              to="/pricing"
+              className="hidden sm:inline-flex h-10 items-center rounded-[10px] border border-[var(--color-border)] px-3 text-xs font-semibold text-[var(--color-text-primary)] transition hover:bg-[var(--color-surface-subtle)]"
+            >
+              Plans
+            </Link>
+            {user && (
+              <Link
+                to="/subscription"
+                className="hidden sm:inline-flex h-10 items-center rounded-[10px] border border-[var(--color-border)] px-3 text-xs font-semibold text-[var(--color-primary)] transition hover:bg-[var(--color-primary-soft)]"
+              >
+                My Plan
+              </Link>
+            )}
             {user && (
               <button
                 type="button"

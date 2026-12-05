@@ -114,6 +114,13 @@ export const env = {
   SMTP_USER: process.env.SMTP_USER ?? '',
   SMTP_PASS: process.env.SMTP_PASS ?? '',
   SMTP_FROM: process.env.SMTP_FROM ?? 'noreply@smartprint.local',
+  CASHFREE_CLIENT_ID: (process.env.CASHFREE_CLIENT_ID ?? '').trim(),
+  CASHFREE_CLIENT_SECRET: (process.env.CASHFREE_CLIENT_SECRET ?? '').trim(),
+  CASHFREE_ENVIRONMENT: ((process.env.CASHFREE_ENVIRONMENT ?? 'SANDBOX').trim().toUpperCase() === 'PRODUCTION'
+    ? 'PRODUCTION'
+    : 'SANDBOX') as 'SANDBOX' | 'PRODUCTION',
+  CASHFREE_API_VERSION: (process.env.CASHFREE_API_VERSION ?? '2025-01-01').trim() || '2025-01-01',
+  CASHFREE_WEBHOOK_SECRET: (process.env.CASHFREE_WEBHOOK_SECRET ?? '').trim(),
   LOCAL_DATA_DIR: path.join(localBaseDir, '.data'),
   LOCAL_STORAGE_DIR: path.join(localBaseDir, '.storage'),
 };

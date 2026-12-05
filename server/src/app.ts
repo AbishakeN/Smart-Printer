@@ -9,11 +9,13 @@ import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { jobsRouter } from './routes/jobs.js';
 import { notificationsRouter } from './routes/notifications.js';
+import { paymentsRouter } from './routes/payments.js';
 import { printersRouter } from './routes/printers.js';
 import { reportsRouter } from './routes/reports.js';
 import { servicesRouter } from './routes/services.js';
 import { shopsRouter } from './routes/shops.js';
 import { storageRouter } from './routes/storage.js';
+import { subscriptionsRouter } from './routes/subscriptions.js';
 import { superAdminRouter } from './routes/superAdmin.js';
 
 export function createApp() {
@@ -45,7 +47,14 @@ export function createApp() {
       callback(new Error('Not allowed by CORS'));
     })
   );
-  app.use(express.json({ limit: '10mb' }));
+  app.use(
+    express.json({
+      limit: '10mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request).rawBody = buf.toString('utf8');
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   app.use(generalLimiter);
   app.use(attachIdentity);
@@ -68,6 +77,8 @@ export function createApp() {
   app.use('/api/admin', adminRouter);
   app.use('/api/super-admin', superAdminRouter);
   app.use('/api/storage', storageRouter);
+  app.use('/api/subscriptions', subscriptionsRouter);
+  app.use('/api/payments', paymentsRouter);
 
   app.use(errorHandler);
   return app;

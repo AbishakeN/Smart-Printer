@@ -6,6 +6,8 @@ import type {
   PrintMarginsMm,
   PrintSettings,
   ServiceType,
+  SubscriptionPlan,
+  SubscriptionStatus,
 } from './types.js';
 
 export const PAPER_DIMENSIONS_MM: Record<Exclude<PaperSize, 'CUSTOM'>, { width: number; height: number; label: string }> = {
@@ -262,3 +264,80 @@ export const JOB_STATUS_META: Record<
 };
 
 export const PRINTABLE_APPROVED_STATUSES: JobStatus[] = ['approved', 'queued_for_print'];
+
+export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
+  {
+    id: 'monthly',
+    name: 'Monthly Plan',
+    description: 'Full access to subscription-protected SmartPrint software features billed monthly.',
+    price_inr: 399,
+    currency: 'INR',
+    billing_period: 'monthly',
+    duration_months: 1,
+    duration_days: 30,
+    is_lifetime: false,
+    badge: null,
+    features: [
+      'Access to Pro Print Studio & saved presets',
+      'Cloud document preset archive & priority pass',
+      'Verified PDF invoice & GST-ready receipts',
+      'Instant manual renewal anytime',
+      'Software access only (physical print charges remain separate)',
+    ],
+    active: true,
+    sort_order: 1,
+  },
+  {
+    id: 'yearly',
+    name: 'Yearly Plan',
+    description: 'Full year of SmartPrint software features with 2+ months of savings compared to monthly.',
+    price_inr: 3999,
+    currency: 'INR',
+    billing_period: 'yearly',
+    duration_months: 12,
+    duration_days: 365,
+    is_lifetime: false,
+    badge: 'Best Value',
+    features: [
+      'Full 12 months access to all Pro Print Studio features',
+      'Save ₹789/year compared to Monthly billing',
+      'Cloud document preset archive & priority pass',
+      'Verified PDF invoice & payment history',
+      'Software access only (physical print charges remain separate)',
+    ],
+    active: true,
+    sort_order: 2,
+  },
+  {
+    id: 'lifetime',
+    name: 'Lifetime Plan',
+    description: 'Pay once for permanent access to SmartPrint subscription-protected software features.',
+    price_inr: 9999,
+    currency: 'INR',
+    billing_period: 'lifetime',
+    duration_months: null,
+    duration_days: null,
+    is_lifetime: true,
+    badge: 'One-Time Payment',
+    features: [
+      'Permanent lifetime access to software features',
+      'No recurring renewal fees ever',
+      'Cloud document preset archive & priority pass',
+      'Verified PDF receipt & priority software updates',
+      'Software access only — excludes physical printing, paper, ink & delivery',
+    ],
+    active: true,
+    sort_order: 3,
+  },
+];
+
+export const SUBSCRIPTION_STATUS_META: Record<
+  SubscriptionStatus,
+  { label: string; tone: 'info' | 'warning' | 'success' | 'danger' | 'neutral' }
+> = {
+  pending: { label: 'Payment Pending', tone: 'warning' },
+  active: { label: 'Active', tone: 'success' },
+  expired: { label: 'Expired', tone: 'danger' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+  suspended: { label: 'Suspended', tone: 'danger' },
+};

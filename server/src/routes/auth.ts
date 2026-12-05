@@ -64,6 +64,71 @@ authRouter.post('/login', authLimiter, async (req, res, next) => {
   }
 });
 
+authRouter.post('/register', authLimiter, async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        name: z.string().trim().min(2).max(120),
+        email: z.string().trim().email(),
+        password: z.string().min(8).max(128),
+      })
+      .parse(req.body);
+
+    const supabase = getSupabaseAdmin();
+    const normalizedEmail = body.email.toLowerCase();
+
+    const { data: created, error: createErr } = await supabase.auth.admin.createUser({
+      email: normalizedEmail,
+      password: body.password,
+      email_confirm: true,
+      user_metadata: { name: body.name },
+    });
+
+    if (createErr || !created.user) {
+      const msg = createErr?.message ?? 'Could not create account';
+      throw new AppError(msg, msg.toLowerCase().includes('already') ? 409 : 400);
+    }
+
+    const { error: profErr } = await supabase.from('profiles').upsert({
+      id: created.user.id,
+      name: body.name,
+      email: normalizedEmail,
+      role: 'customer',
+      shop_id: null,
+      active: true,
+      can_print_approved: false,
+    });
+
+    if (profErr) {
+      await supabase.auth.admin.deleteUser(created.user.id).catch(() => {});
+      throw new AppError(profErr.message, 400);
+    }
+
+    const { data: signedIn, error: signErr } = await supabase.auth.signInWithPassword({
+      email: normalizedEmail,
+      password: body.password,
+    });
+
+    if (signErr || !signedIn.session) {
+      throw new AppError(signErr?.message ?? 'Account created, please sign in.', 201);
+    }
+
+    res.status(201).json({
+      accessToken: signedIn.session.access_token,
+      user: {
+        id: created.user.id,
+        email: normalizedEmail,
+        name: body.name,
+        role: 'customer',
+        shopId: null,
+        canPrintApproved: false,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 authRouter.get('/me', requireAuth, (req, res) => {
   res.json({ user: req.authUser });
 });

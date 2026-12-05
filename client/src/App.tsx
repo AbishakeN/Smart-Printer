@@ -21,6 +21,12 @@ import { UsersStaffPage } from '@/pages/admin/UsersStaffPage';
 import { ReportsPage } from '@/pages/admin/ReportsPage';
 import { SettingsPage } from '@/pages/admin/SettingsPage';
 import { SuperAdminPanel } from '@/pages/admin/SuperAdminPanel';
+import { AdminSubscriptionsPage } from '@/pages/admin/AdminSubscriptionsPage';
+import { PricingPage } from '@/pages/PricingPage';
+import { SubscriptionDashboardPage } from '@/pages/SubscriptionDashboardPage';
+import { ProWorkspacePage } from '@/pages/ProWorkspacePage';
+import { AccountLoginPage } from '@/pages/AccountLoginPage';
+import { useSubscription } from '@/hooks/useSubscription';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,6 +68,33 @@ function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function RequireSubscription({ children }: { children: React.ReactNode }) {
+  const { user, loading: authLoading } = useAuth();
+  const { hasAccess, isLoading: subLoading } = useSubscription();
+
+  if (authLoading || (user && subLoading)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">
+        Checking subscription access...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/account/login?redirect=/pro" replace />;
+  }
+
+  if (user.role === 'super_admin') {
+    return <>{children}</>;
+  }
+
+  if (!hasAccess) {
+    return <Navigate to="/pricing?reason=subscription_required" replace />;
+  }
+
+  return <>{children}</>;
+}
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -73,6 +106,19 @@ export function App() {
             <Routes>
               {/* First screen at the shop: Large QR display */}
               <Route path="/" element={<ShopDisplayKiosk />} />
+
+              {/* Subscription Plans, Checkout & Protected Pro Workspace */}
+              <Route path="/pricing" element={<PricingPage />} />
+              <Route path="/account/login" element={<AccountLoginPage />} />
+              <Route path="/subscription" element={<SubscriptionDashboardPage />} />
+              <Route
+                path="/pro"
+                element={
+                  <RequireSubscription>
+                    <ProWorkspacePage />
+                  </RequireSubscription>
+                }
+              />
 
               {/* Customer QR Landing & 7-step mobile-first print workflow */}
               <Route path="/print/shop/:shopId" element={<CustomerLanding />} />
@@ -185,6 +231,14 @@ export function App() {
                 element={
                   <RequireOperator>
                     <SettingsPage />
+                  </RequireOperator>
+                }
+              />
+              <Route
+                path="/admin/subscriptions"
+                element={
+                  <RequireOperator>
+                    <AdminSubscriptionsPage />
                   </RequireOperator>
                 }
               />

@@ -325,3 +325,89 @@ export interface NotificationItem {
   read: boolean;
   created_at: string;
 }
+
+export type SubscriptionPlanId = 'monthly' | 'yearly' | 'lifetime';
+export type BillingPeriod = 'monthly' | 'yearly' | 'lifetime';
+export type SubscriptionStatus = 'pending' | 'active' | 'expired' | 'cancelled' | 'suspended';
+export type SubscriptionPaymentStatus = 'pending' | 'success' | 'failed' | 'user_dropped' | 'cancelled' | 'refunded';
+export type WebhookProcessingStatus =
+  | 'not_received'
+  | 'processed'
+  | 'duplicate_ignored'
+  | 'invalid_signature'
+  | 'amount_mismatch';
+
+export interface SubscriptionPlan {
+  id: SubscriptionPlanId;
+  name: string;
+  description: string;
+  price_inr: number;
+  currency: string;
+  billing_period: BillingPeriod;
+  duration_months: number | null;
+  duration_days: number | null;
+  is_lifetime: boolean;
+  badge: string | null;
+  features: string[];
+  active: boolean;
+  sort_order: number;
+}
+
+export interface UserSubscription {
+  id: string;
+  user_id: string;
+  shop_id: string | null;
+  plan_id: SubscriptionPlanId;
+  plan_name: string;
+  price: number;
+  currency: string;
+  billing_period: BillingPeriod;
+  status: SubscriptionStatus;
+  start_date: string | null;
+  expiry_date: string | null;
+  is_lifetime: boolean;
+  cashfree_order_id: string | null;
+  cashfree_payment_id: string | null;
+  payment_status: string;
+  webhook_status: string;
+  amount_paid: number;
+  purchased_at: string;
+  created_at: string;
+  updated_at: string;
+  remaining_days?: number | null;
+}
+
+export interface SubscriptionTransaction {
+  id: string;
+  subscription_id: string | null;
+  user_id: string;
+  plan_id: SubscriptionPlanId;
+  plan_name: string;
+  action_type: 'purchase' | 'upgrade' | 'renew';
+  amount: number;
+  currency: string;
+  cashfree_order_id: string;
+  cashfree_payment_id: string | null;
+  payment_session_id: string | null;
+  payment_status: SubscriptionPaymentStatus;
+  webhook_status: WebhookProcessingStatus;
+  payment_method: string | null;
+  gateway_message: string | null;
+  refund_status: string | null;
+  refund_amount: number | null;
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminSubscriptionStats {
+  totalSubscribers: number;
+  monthlySubscribers: number;
+  yearlySubscribers: number;
+  lifetimeSubscribers: number;
+  activeSubscriptions: number;
+  expiredSubscriptions: number;
+  verifiedRevenueInr: number;
+  failedPayments: number;
+  pendingPayments: number;
+}

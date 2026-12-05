@@ -1,11 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { adminUpdateSubscriptionStatusSchema } from '@smartprint/shared';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { assertShopAccess, invalidateAuthCache, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { isLibreOfficeAvailable } from '../services/conversionService.js';
 import { removePrivateObjects } from '../services/storageService.js';
+import {
+  adminUpdateSubscriptionStatus,
+  getAdminSubscriptionsOverview,
+} from '../services/subscriptionService.js';
 
 export const adminRouter = Router();
 
@@ -209,4 +214,95 @@ adminRouter.get('/capabilities', requireRole('super_admin', 'admin'), async (_re
     sharpAvailable: true,
     pdfLibAvailable: true,
   });
+});
+
+// Admin Subscription Management
+adminRouter.get('/subscriptions', requireRole('super_admin', 'admin'), async (req, res, next) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const planId = typeof req.query.planId === 'string' ? req.query.planId : undefined;
+    const overview = await getAdminSubscriptionsOverview({ search, status, planId });
+    res.json(overview);
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch(
+  '/subscriptions/:subscriptionId/status',
+  requireRole('super_admin', 'admin'),
+  async (req, res, next) => {
+    try {
+      const subscriptionId = String(req.params.subscriptionId);
+      const body = adminUpdateSubscriptionStatusSchema.parse(req.body);
+      const updated = await adminUpdateSubscriptionStatus({
+        subscriptionId,
+        status: body.status,
+        reason: body.reason,
+        actor: req.authUser!,
+        ipAddress: req.ip,
+      });
+      res.json({ subscription: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get('/subscriptions/export', requireRole('super_admin', 'admin'), async (req, res, next) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const planId = typeof req.query.planId === 'string' ? req.query.planId : undefined;
+    const overview = await getAdminSubscriptionsOverview({ search, status, planId });
+
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? '');
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+
+    const header = [
+      'Subscription ID',
+      'User Name',
+      'User Email',
+      'Plan',
+      'Status',
+      'Billing Period',
+      'Lifetime',
+      'Amount Paid (INR)',
+      'Cashfree Order ID',
+      'Cashfree Payment ID',
+      'Start Date',
+      'Expiry Date',
+      'Purchased At',
+    ].join(',');
+
+    const lines = overview.subscriptions.map((s) =>
+      [
+        s.id,
+        s.user_name,
+        s.user_email,
+        s.plan_name,
+        s.status,
+        s.billing_period,
+        s.is_lifetime ? 'Yes' : 'No',
+        s.amount_paid,
+        s.cashfree_order_id ?? '',
+        s.cashfree_payment_id ?? '',
+        s.start_date ?? '',
+        s.is_lifetime ? 'Lifetime' : s.expiry_date ?? '',
+        s.purchased_at,
+      ]
+        .map(escapeCsv)
+        .join(',')
+    );
+
+    const csv = [header, ...lines].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="smartprint-subscriptions.csv"');
+    res.send(csv);
+  } catch (err) {
+    next(err);
+  }
 });

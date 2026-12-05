@@ -17,6 +17,7 @@ interface AuthContextValue {
   user: CurrentUser | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -25,6 +26,7 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
   signIn: async () => {},
+  register: async () => {},
   signOut: async () => {},
   refresh: async () => {},
 });
@@ -101,8 +103,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryClient.clear();
   };
 
+  const register = async (name: string, email: string, password: string) => {
+    queryClient.clear();
+    const res = await apiFetch<{ accessToken: string; user: CurrentUser }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    });
+    if (supabase) {
+      await supabase.auth.signInWithPassword({ email, password }).catch(() => {});
+    }
+    setLocalAccessToken(res.accessToken);
+    setUser(res.user);
+  };
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signOut, refresh }}>
+    <AuthContext.Provider value={{ user, loading, signIn, register, signOut, refresh }}>
       {children}
     </AuthContext.Provider>
   );

@@ -148,3 +148,27 @@ export function uploadFilesWithProgress(
 export function getApiBaseUrl(): string {
   return API_BASE;
 }
+
+export async function downloadAuthenticatedFile(path: string, fallbackFilename: string): Promise<void> {
+  const headers = await buildHeaders(undefined, true);
+  const res = await fetch(`${API_BASE}${path}`, { headers });
+  if (!res.ok) {
+    let msg = `Download failed (${res.status})`;
+    try {
+      const errBody = (await res.json()) as { error?: string };
+      if (errBody.error) msg = errBody.error;
+    } catch {
+      // ignore parse failure
+    }
+    throw new Error(msg);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fallbackFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
