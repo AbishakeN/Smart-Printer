@@ -144,6 +144,180 @@ async function dispatchTemplateToMetaCloudApi(params: {
   }
 }
 
+async function dispatchTextToMetaCloudApi(params: {
+  to: string;
+  bodyText: string;
+}): Promise<{ ok: boolean; messageId?: string; errorCode?: string; errorMessage?: string }> {
+  if (!isWhatsAppConfigured()) {
+    return {
+      ok: false,
+      errorCode: 'WHATSAPP_NOT_CONFIGURED',
+      errorMessage: 'WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID is not configured on the server.',
+    };
+  }
+
+  const endpoint = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${encodeURIComponent(
+    env.WHATSAPP_PHONE_NUMBER_ID
+  )}/messages`;
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: params.to,
+        type: 'text',
+        text: { preview_url: false, body: params.bodyText.slice(0, 4096) },
+      }),
+    });
+
+    const json = (await res.json().catch(() => ({}))) as {
+      messages?: Array<{ id?: string }>;
+      error?: { code?: number | string; message?: string };
+    };
+
+    if (!res.ok || !json.messages?.[0]?.id) {
+      return {
+        ok: false,
+        errorCode: String(json.error?.code ?? `HTTP_${res.status}`),
+        errorMessage: json.error?.message || `Meta WhatsApp Cloud API failed (HTTP ${res.status})`,
+      };
+    }
+
+    return { ok: true, messageId: json.messages[0].id };
+  } catch (err) {
+    return {
+      ok: false,
+      errorCode: 'NETWORK_ERROR',
+      errorMessage: (err as Error).message || 'Network failure contacting WhatsApp Cloud API',
+    };
+  }
+}
+
+export async function sendManualWhatsAppMessage(params: {
+  retainedDocumentId?: string | null;
+  jobId?: string | null;
+  shopId?: string | null;
+  userId?: string | null;
+  customerSessionId?: string | null;
+  recipientName: string;
+  whatsappNumber: string;
+  messageType: 'retention_template' | 'custom_text';
+  customMessage?: string;
+  documentName?: string;
+  uploadedAtIso?: string;
+  expiresAtIso?: string;
+  appUrl: string;
+}): Promise<{ duplicate: boolean; notification: WhatsAppNotification | null }> {
+  const normalized = normalizeWhatsAppNumber(params.whatsappNumber);
+  if (!normalized) {
+    return { duplicate: false, notification: null };
+  }
+
+  if (params.messageType === 'retention_template' && params.retainedDocumentId) {
+    return sendDocumentRetentionWhatsApp({
+      retainedDocumentId: params.retainedDocumentId,
+      jobId: params.jobId || '',
+      shopId: params.shopId || '',
+      userId: params.userId ?? null,
+      customerSessionId: params.customerSessionId || 'manual',
+      recipientName: params.recipientName,
+      whatsappNumber: normalized,
+      documentName: params.documentName || 'Uploaded Document',
+      uploadedAtIso: params.uploadedAtIso || new Date().toISOString(),
+      expiresAtIso: params.expiresAtIso || new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+      appUrl: params.appUrl,
+    });
+  }
+
+  const bodyText = (params.customMessage || '').trim();
+  if (!bodyText) {
+    throw new Error('Custom message text cannot be empty');
+  }
+
+  const supabase = getSupabaseAdmin();
+  const minuteBucket = Math.floor(Date.now() / 30_000);
+  const msgHash = crypto.createHash('sha1').update(bodyText).digest('hex').slice(0, 10);
+  const idempotencyKey = `manual_text:${params.retainedDocumentId || 'direct'}:${normalized}:${msgHash}:${minuteBucket}`;
+
+  const { data: existing } = await supabase
+    .from('whatsapp_notifications')
+    .select('*')
+    .eq('idempotency_key', idempotencyKey)
+    .maybeSingle();
+
+  if (existing && existing.delivery_status !== 'failed') {
+    return { duplicate: true, notification: existing as WhatsAppNotification };
+  }
+
+  const { data: notifRow } = existing
+    ? { data: existing }
+    : await supabase
+        .from('whatsapp_notifications')
+        .insert({
+          retained_document_id: params.retainedDocumentId ?? null,
+          job_id: params.jobId ?? null,
+          shop_id: params.shopId ?? null,
+          user_id: params.userId ?? null,
+          customer_session_id: params.customerSessionId ?? null,
+          recipient_name: params.recipientName || 'Customer',
+          whatsapp_number: normalized,
+          template_name: 'manual_text',
+          idempotency_key: idempotencyKey,
+          delivery_status: 'pending',
+          retry_count: 0,
+          max_retries: 3,
+          template_variables: { user_name: params.recipientName, message: bodyText },
+          rendered_preview: bodyText,
+        })
+        .select('*')
+        .single();
+
+  if (!notifRow) return { duplicate: false, notification: null };
+
+  const res = await dispatchTextToMetaCloudApi({ to: normalized, bodyText });
+  const now = new Date();
+  if (res.ok) {
+    const { data: updated } = await supabase
+      .from('whatsapp_notifications')
+      .update({
+        delivery_status: 'sent',
+        meta_message_id: res.messageId,
+        sent_at: now.toISOString(),
+        error_code: null,
+        error_message: null,
+        next_retry_at: null,
+      })
+      .eq('id', notifRow.id)
+      .select('*')
+      .single();
+    return { duplicate: false, notification: (updated ?? notifRow) as WhatsAppNotification };
+  }
+
+  const nextRetryCount = ((notifRow.retry_count as number) || 0) + 1;
+  const shouldRetry =
+    res.errorCode !== 'WHATSAPP_NOT_CONFIGURED' && nextRetryCount < ((notifRow.max_retries as number) || 3);
+  const { data: failedRow } = await supabase
+    .from('whatsapp_notifications')
+    .update({
+      delivery_status: 'failed',
+      retry_count: nextRetryCount,
+      next_retry_at: shouldRetry ? new Date(now.getTime() + 5 * 60_000 * Math.pow(2, nextRetryCount - 1)).toISOString() : null,
+      error_code: res.errorCode ?? 'SEND_FAILED',
+      error_message: res.errorMessage ?? 'Failed to deliver WhatsApp message',
+      failed_at: now.toISOString(),
+    })
+    .eq('id', notifRow.id)
+    .select('*')
+    .single();
+  return { duplicate: false, notification: (failedRow ?? notifRow) as WhatsAppNotification };
+}
+
 export async function sendDocumentRetentionWhatsApp(params: {
   retainedDocumentId: string;
   jobId: string;

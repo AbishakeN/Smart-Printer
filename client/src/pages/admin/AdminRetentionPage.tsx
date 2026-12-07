@@ -4,11 +4,14 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileText,
   MessageSquare,
   RefreshCw,
   Search,
+  Send,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -21,7 +24,7 @@ import {
 } from '@smartprint/shared';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { Button } from '@/components/ui/Button';
-import { Badge, Card, CardContent, Input, Select, Skeleton } from '@/components/ui/Primitives';
+import { Badge, Card, CardContent, CardHeader, CardTitle, Input, Select, Skeleton } from '@/components/ui/Primitives';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { apiFetch } from '@/lib/api';
@@ -42,6 +45,14 @@ export function AdminRetentionPage() {
   const [tab, setTab] = useState<'documents' | 'whatsapp' | 'deletions'>('documents');
   const [runningSweep, setRunningSweep] = useState(false);
   const [retryingWa, setRetryingWa] = useState(false);
+
+  // Manual WhatsApp Send modal state
+  const [sendModalDoc, setSendModalDoc] = useState<(RetainedDocument & { user_name: string }) | 'standalone' | null>(null);
+  const [waNumber, setWaNumber] = useState('');
+  const [waRecipient, setWaRecipient] = useState('');
+  const [waMessageType, setWaMessageType] = useState<'retention_template' | 'custom_text'>('retention_template');
+  const [waCustomMsg, setWaCustomMsg] = useState('');
+  const [sendingWa, setSendingWa] = useState(false);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['admin-retention', user?.shopId ?? null, filter, search],
@@ -93,6 +104,82 @@ export function AdminRetentionPage() {
     }
   };
 
+  const openSendForDoc = (doc: RetainedDocument & { user_name: string }) => {
+    const uploadStr = new Date(doc.uploaded_at).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const expiryStr = new Date(doc.expires_at).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    setSendModalDoc(doc);
+    setWaRecipient(doc.user_name || 'Customer');
+    setWaNumber(doc.user_whatsapp_number || '');
+    setWaMessageType('retention_template');
+    setWaCustomMsg(
+      `Hello ${doc.user_name || 'Customer'},\n\nYour document "${doc.original_filename}" has been uploaded to Smart Printer (Uploaded: ${uploadStr}, Expiry: ${expiryStr}). You can reprint it within 30 days without uploading again.\n\nThank you for using Smart Printer!`
+    );
+  };
+
+  const openStandaloneSend = () => {
+    setSendModalDoc('standalone');
+    setWaRecipient('Customer');
+    setWaNumber('');
+    setWaMessageType('custom_text');
+    setWaCustomMsg('Hello, your Smart Printer document is ready. You can reprint retained files within 30 days.');
+  };
+
+  const handleManualSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sendModalDoc) return;
+    setSendingWa(true);
+    try {
+      const endpoint =
+        sendModalDoc === 'standalone'
+          ? '/admin/whatsapp/send'
+          : `/admin/retention/${sendModalDoc.id}/send-whatsapp`;
+
+      const res = await apiFetch<{
+        duplicate: boolean;
+        notification: { delivery_status: string; error_message?: string | null };
+      }>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({
+          whatsappNumber: waNumber.trim(),
+          recipientName: waRecipient.trim() || 'Customer',
+          messageType: waMessageType,
+          customMessage: waMessageType === 'custom_text' ? waCustomMsg.trim() : undefined,
+        }),
+      });
+
+      if (res.notification?.delivery_status === 'failed') {
+        toast({
+          title: 'WhatsApp API send failed',
+          description: res.notification.error_message || 'Check Meta WhatsApp credentials or use Open in WhatsApp Web.',
+          tone: 'warning',
+        });
+      } else {
+        toast({
+          title: res.duplicate ? 'Already sent to this number' : 'WhatsApp message sent',
+          tone: 'success',
+        });
+        setSendModalDoc(null);
+      }
+      await refetch();
+    } catch (err) {
+      toast({
+        title: 'Failed to send WhatsApp message',
+        description: (err as Error).message,
+        tone: 'error',
+      });
+    } finally {
+      setSendingWa(false);
+    }
+  };
+
   const stats = data?.stats;
   const documents = data?.documents ?? [];
   const whatsappLogs = data?.whatsappLogs ?? [];
@@ -111,6 +198,9 @@ export function AdminRetentionPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={openStandaloneSend}>
+              <Send className="h-4 w-4" /> Manual WhatsApp Message
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void handleRetryWhatsApp()} disabled={retryingWa}>
               <MessageSquare className="h-4 w-4" />
               {retryingWa ? 'Retrying...' : 'Retry Failed WhatsApp'}
@@ -199,12 +289,13 @@ export function AdminRetentionPage() {
                     <th className="px-4 py-3 font-semibold">Remaining Days</th>
                     <th className="px-4 py-3 font-semibold">Deletion Status</th>
                     <th className="px-4 py-3 font-semibold">WhatsApp Status</th>
+                    <th className="px-4 py-3 font-semibold text-right">Send Message</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--color-border)]">
                   {documents.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-[var(--color-text-secondary)]">
+                      <td colSpan={8} className="px-4 py-8 text-center text-[var(--color-text-secondary)]">
                         No retained document records match the selected filter.
                       </td>
                     </tr>
@@ -230,6 +321,16 @@ export function AdminRetentionPage() {
                             <Badge tone={waMeta?.tone || 'neutral'}>
                               {waMeta?.label || d.whatsapp_status}
                             </Badge>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openSendForDoc(d)}
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              {d.whatsapp_status === 'not_sent' ? 'Send' : 'Resend'}
+                            </Button>
                           </td>
                         </tr>
                       );
@@ -327,6 +428,110 @@ export function AdminRetentionPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Manual WhatsApp Send Modal */}
+      {sendModalDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
+          <Card className="w-full max-w-lg">
+            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <MessageSquare className="h-4 w-4 text-[var(--color-primary)]" />
+                  Send WhatsApp Message
+                </CardTitle>
+                <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
+                  {sendModalDoc === 'standalone'
+                    ? 'Send a manual WhatsApp message to any customer number.'
+                    : `Document: ${sendModalDoc.original_filename}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSendModalDoc(null)}
+                className="rounded-lg p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleManualSend} className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold">Recipient Name</label>
+                    <Input
+                      required
+                      value={waRecipient}
+                      onChange={(e) => setWaRecipient(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold">WhatsApp Number</label>
+                    <Input
+                      type="tel"
+                      required
+                      placeholder="+919876543210"
+                      value={waNumber}
+                      onChange={(e) => setWaNumber(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {sendModalDoc !== 'standalone' && (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold">Message Type</label>
+                    <Select
+                      value={waMessageType}
+                      onChange={(e) =>
+                        setWaMessageType(e.target.value as 'retention_template' | 'custom_text')
+                      }
+                    >
+                      <option value="retention_template">Official 30-Day Retention Template (Meta)</option>
+                      <option value="custom_text">Custom Manual Text Message</option>
+                    </Select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold">
+                    {waMessageType === 'retention_template' ? 'Template Preview' : 'Message Text'}
+                  </label>
+                  <textarea
+                    rows={5}
+                    readOnly={waMessageType === 'retention_template'}
+                    value={waCustomMsg}
+                    onChange={(e) => setWaCustomMsg(e.target.value)}
+                    className="w-full rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-xs leading-relaxed text-[var(--color-text-primary)] focus:border-[var(--color-primary)] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {waNumber.replace(/\D/g, '').length >= 10 ? (
+                    <a
+                      href={`https://wa.me/${waNumber.replace(/\D/g, '')}?text=${encodeURIComponent(waCustomMsg)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-primary)] hover:underline"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> Open in WhatsApp Web
+                    </a>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex gap-2">
+                    <Button type="button" variant="ghost" onClick={() => setSendModalDoc(null)} disabled={sendingWa}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={sendingWa}>
+                      <Send className="h-3.5 w-3.5" />
+                      {sendingWa ? 'Sending...' : 'Send'}
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </AdminLayout>
   );
 }

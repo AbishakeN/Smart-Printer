@@ -443,6 +443,7 @@ export interface RetainedDocument {
   remaining_days?: number;
   reprint_eligible?: boolean;
   whatsapp_status?: WhatsAppDeliveryStatus | 'not_sent';
+  user_whatsapp_number?: string | null;
   shop_slug?: string;
 }
 

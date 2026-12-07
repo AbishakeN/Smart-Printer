@@ -103,8 +103,9 @@ describe('30-Day Document Retention, Reprint Workflow & WhatsApp Cloud API', () 
     vi.restoreAllMocks();
   });
 
-  it('records 30-day retention on upload, triggers WhatsApp template once, tracks webhook status, and prevents unauthorized/expired access & deletion', async () => {
+  it('records 30-day retention on upload, triggers WhatsApp template manually via Send endpoint, tracks webhook status, and prevents unauthorized/expired access & deletion', async () => {
     let sentCalls = 0;
+    const uniqueWamid = `wamid.test.${Date.now()}.${Math.random().toString(36).slice(2, 7)}`;
     let capturedWaPayload: Record<string, unknown> | null = null;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
@@ -112,7 +113,7 @@ describe('30-Day Document Retention, Reprint Workflow & WhatsApp Cloud API', () 
         sentCalls += 1;
         capturedWaPayload = JSON.parse(String(init?.body || '{}'));
         return new Response(
-          JSON.stringify({ messages: [{ id: 'wamid.test.10001' }] }),
+          JSON.stringify({ messages: [{ id: uniqueWamid }] }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
@@ -157,10 +158,23 @@ describe('30-Day Document Retention, Reprint Workflow & WhatsApp Cloud API', () 
       (86400 * 1000);
     expect(Math.round(diffDays)).toBe(30);
 
+    // No auto-send on upload — manual Send button triggers WhatsApp
+    expect(sentCalls).toBe(0);
+
+    const manualSend = await request(app)
+      .post(`/api/admin/retention/${retained.id}/send-whatsapp`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        whatsappNumber: '+919876543210',
+        recipientName: 'Retained User One',
+        messageType: 'retention_template',
+      });
+    expect(manualSend.status).toBe(200);
+    expect(manualSend.body.notification.delivery_status).toBe('sent');
     expect(sentCalls).toBe(1);
     expect((capturedWaPayload as { to?: string })?.to).toBe('919876543210');
 
-    // Duplicate WhatsApp notification call is prevented idempotently
+    // Duplicate WhatsApp template send for same document is prevented idempotently
     const dupWa = await sendDocumentRetentionWhatsApp({
       retainedDocumentId: retained.id,
       jobId,
@@ -192,7 +206,7 @@ describe('30-Day Document Retention, Reprint Workflow & WhatsApp Cloud API', () 
             {
               value: {
                 statuses: [
-                  { id: 'wamid.test.10001', status: 'delivered', timestamp: String(Math.floor(Date.now() / 1000)) },
+                  { id: uniqueWamid, status: 'delivered', timestamp: String(Math.floor(Date.now() / 1000)) },
                 ],
               },
             },

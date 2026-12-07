@@ -145,7 +145,7 @@ export function RetainedDocumentsSection({ shopId = 'zeony-main' }: { shopId?: s
                   onChange={(e) => setWaOptIn(e.target.checked)}
                   className="h-4 w-4 rounded accent-[var(--color-primary)]"
                 />
-                <span>Send upload & 30-day reprint alerts via WhatsApp</span>
+                <span>Save my WhatsApp number for manual shop reprint & 30-day updates</span>
               </label>
               <Button type="submit" size="sm" variant="outline" disabled={savingWa}>
                 <Bell className="h-3.5 w-3.5" />

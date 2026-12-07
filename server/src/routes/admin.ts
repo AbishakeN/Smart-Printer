@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { adminUpdateSubscriptionStatusSchema } from '@smartprint/shared';
+import { adminUpdateSubscriptionStatusSchema, sendManualWhatsAppSchema } from '@smartprint/shared';
 import { getSupabaseAdmin } from '../config/supabase.js';
+import { resolvePublicAppBaseUrl } from '../config/origin.js';
 import { assertShopAccess, invalidateAuthCache, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from '../services/auditService.js';
@@ -14,8 +15,12 @@ import {
 import {
   getAdminRetentionOverview,
   runRetentionCleanupSweep,
+  sendManualWhatsAppForRetainedDocument,
 } from '../services/retentionService.js';
-import { retryFailedWhatsAppNotifications } from '../services/whatsappService.js';
+import {
+  retryFailedWhatsAppNotifications,
+  sendManualWhatsAppMessage,
+} from '../services/whatsappService.js';
 
 export const adminRouter = Router();
 
@@ -347,6 +352,55 @@ adminRouter.post('/retention/run-cleanup', requireRole('super_admin', 'admin'), 
 adminRouter.post('/whatsapp/retry', requireRole('super_admin', 'admin'), async (_req, res, next) => {
   try {
     const result = await retryFailedWhatsAppNotifications(25);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Manual WhatsApp send for a specific retained document (Send button)
+adminRouter.post(
+  '/retention/:retainedDocId/send-whatsapp',
+  requireRole('super_admin', 'admin'),
+  async (req, res, next) => {
+    try {
+      const retainedDocId = String(req.params.retainedDocId);
+      const body = sendManualWhatsAppSchema.parse(req.body);
+      const result = await sendManualWhatsAppForRetainedDocument({
+        retainedDocId,
+        whatsappNumber: body.whatsappNumber,
+        recipientName: body.recipientName,
+        messageType: body.messageType,
+        customMessage: body.customMessage,
+        actor: req.authUser!,
+        req,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Manual standalone WhatsApp send (Send button on WhatsApp Log / Retention toolbar)
+adminRouter.post('/whatsapp/send', requireRole('super_admin', 'admin'), async (req, res, next) => {
+  try {
+    const body = sendManualWhatsAppSchema.parse(req.body);
+    if (body.messageType === 'custom_text' && !body.customMessage?.trim()) {
+      throw new AppError('Please enter a message to send.', 400);
+    }
+    const result = await sendManualWhatsAppMessage({
+      shopId: req.authUser!.shopId,
+      userId: req.authUser!.id,
+      recipientName: body.recipientName || 'Customer',
+      whatsappNumber: body.whatsappNumber,
+      messageType: body.messageType,
+      customMessage: body.customMessage,
+      appUrl: resolvePublicAppBaseUrl(req),
+    });
+    if (!result.notification) {
+      throw new AppError('Invalid WhatsApp phone number', 400);
+    }
     res.json({ ok: true, ...result });
   } catch (err) {
     next(err);

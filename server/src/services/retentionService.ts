@@ -21,9 +21,8 @@ import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from './auditService.js';
 import { downloadPrivateObject, removePrivateObjects, uploadPrivateObject } from './storageService.js';
 import {
-  normalizeWhatsAppNumber,
   retryFailedWhatsAppNotifications,
-  sendDocumentRetentionWhatsApp,
+  sendManualWhatsAppMessage,
 } from './whatsappService.js';
 
 export function compute30DayExpiry(uploadedAt: Date = new Date()): Date {
@@ -59,25 +58,16 @@ export async function recordUploadedRetainedDocument(params: {
   const expiresAt = compute30DayExpiry(uploadedAt);
 
   let recipientName = params.authUser?.name || params.job.customer_name || 'Customer';
-  let whatsappNumber: string | null = null;
-  let whatsappOptIn = false;
 
   if (params.authUser?.id) {
     const { data: prof } = await supabase
       .from('profiles')
-      .select('name, whatsapp_number, whatsapp_opt_in')
+      .select('name')
       .eq('id', params.authUser.id)
       .maybeSingle();
-    if (prof) {
-      recipientName = prof.name || recipientName;
-      whatsappNumber = (prof.whatsapp_number as string | null) ?? null;
-      whatsappOptIn = Boolean(prof.whatsapp_opt_in);
+    if (prof?.name) {
+      recipientName = prof.name as string;
     }
-  }
-
-  if (params.whatsappOptInOverride && params.whatsappNumberOverride) {
-    whatsappNumber = params.whatsappNumberOverride;
-    whatsappOptIn = true;
   }
 
   const { data: retained, error } = await supabase
@@ -107,27 +97,6 @@ export async function recordUploadedRetainedDocument(params: {
 
   if (error || !retained) {
     throw new AppError(error?.message ?? 'Failed to record 30-day document retention', 500);
-  }
-
-  // Trigger WhatsApp automatic notification when opted-in number exists
-  const normalizedPhone = normalizeWhatsAppNumber(whatsappNumber);
-  if (whatsappOptIn && normalizedPhone) {
-    const appUrl = resolvePublicAppBaseUrl(params.req);
-    await sendDocumentRetentionWhatsApp({
-      retainedDocumentId: retained.id as string,
-      jobId: params.job.id,
-      shopId: params.job.shop_id,
-      userId: params.authUser?.id ?? params.job.customer_id ?? null,
-      customerSessionId: params.job.customer_session_id,
-      recipientName,
-      whatsappNumber: normalizedPhone,
-      documentName: params.fileRow.file_name,
-      uploadedAtIso: uploadedAt.toISOString(),
-      expiresAtIso: expiresAt.toISOString(),
-      appUrl,
-    }).catch(() => {
-      // Errors are persisted inside whatsapp_notifications for automatic retry
-    });
   }
 
   return retained as RetainedDocument;
@@ -563,11 +532,18 @@ export async function getAdminRetentionOverview(params: {
   await reconcileExpiredRetainedDocuments();
   const supabase = getSupabaseAdmin();
 
-  const [{ data: docsRaw }, { data: waRaw }, { data: delRaw }] = await Promise.all([
+  const [{ data: docsRaw }, { data: waRaw }, { data: delRaw }, { data: profilesRaw }] = await Promise.all([
     supabase.from('retained_documents').select('*').order('uploaded_at', { ascending: false }),
     supabase.from('whatsapp_notifications').select('*').order('created_at', { ascending: false }).limit(200),
     supabase.from('document_deletion_logs').select('*').order('created_at', { ascending: false }).limit(200),
+    supabase.from('profiles').select('id, whatsapp_number'),
   ]);
+
+  const phoneByUser = new Map(
+    ((profilesRaw ?? []) as Array<{ id: string; whatsapp_number?: string | null }>)
+      .filter((p) => p.whatsapp_number)
+      .map((p) => [p.id, p.whatsapp_number!])
+  );
 
   const docsAll = ((docsRaw ?? []) as RetainedDocument[]).filter(
     (d) => params.isSuperAdmin || !params.shopId || d.shop_id === params.shopId
@@ -623,6 +599,7 @@ export async function getAdminRetentionOverview(params: {
         user_name: d.user_display_name || 'Guest Customer',
         remaining_days: rem,
         whatsapp_status: (wa?.delivery_status ?? 'not_sent') as RetainedDocument['whatsapp_status'],
+        user_whatsapp_number: (d.user_id ? phoneByUser.get(d.user_id) : null) ?? wa?.whatsapp_number ?? null,
       };
     })
     .filter((d) => {
@@ -655,4 +632,66 @@ export async function getAdminRetentionOverview(params: {
     whatsappLogs: waAll,
     deletionLogs: (delRaw ?? []) as DocumentDeletionLog[],
   };
+}
+
+export async function sendManualWhatsAppForRetainedDocument(params: {
+  retainedDocId: string;
+  whatsappNumber: string;
+  recipientName?: string;
+  messageType: 'retention_template' | 'custom_text';
+  customMessage?: string;
+  actor: AuthUser;
+  req?: Request;
+}) {
+  const supabase = getSupabaseAdmin();
+  const { data: docRow } = await supabase
+    .from('retained_documents')
+    .select('*')
+    .eq('id', params.retainedDocId)
+    .maybeSingle();
+
+  if (!docRow) throw new AppError('Retained document not found', 404);
+  const doc = docRow as RetainedDocument;
+
+  if (params.actor.role !== 'super_admin' && params.actor.shopId !== doc.shop_id) {
+    throw new AppError('Forbidden', 403);
+  }
+
+  const appUrl = resolvePublicAppBaseUrl(params.req);
+  const result = await sendManualWhatsAppMessage({
+    retainedDocumentId: doc.id,
+    jobId: doc.job_id,
+    shopId: doc.shop_id,
+    userId: doc.user_id,
+    customerSessionId: doc.customer_session_id,
+    recipientName: params.recipientName || doc.user_display_name || 'Customer',
+    whatsappNumber: params.whatsappNumber,
+    messageType: params.messageType,
+    customMessage: params.customMessage,
+    documentName: doc.original_filename,
+    uploadedAtIso: doc.uploaded_at,
+    expiresAtIso: doc.expires_at,
+    appUrl,
+  });
+
+  if (!result.notification) {
+    throw new AppError('Invalid WhatsApp phone number', 400);
+  }
+
+  await recordAuditLog({
+    shopId: doc.shop_id,
+    actorId: params.actor.id,
+    actorRole: params.actor.role,
+    action: 'admin.whatsapp.manual_send',
+    targetType: 'retained_document',
+    targetId: doc.id,
+    details: {
+      deliveryStatus: result.notification.delivery_status,
+      messageType: params.messageType,
+      whatsappNumber: result.notification.whatsapp_number,
+      duplicate: result.duplicate,
+    },
+  });
+
+  return result;
 }

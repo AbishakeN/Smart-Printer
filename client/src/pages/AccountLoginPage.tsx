@@ -183,7 +183,7 @@ export function AccountLoginPage() {
                     onChange={(e) => setWhatsappOptIn(e.target.checked)}
                     className="h-4 w-4 rounded accent-[var(--color-primary)]"
                   />
-                  <span>Send WhatsApp confirmation & 30-day expiry alerts on upload</span>
+                  <span>Save WhatsApp number for manual 30-day reprint updates</span>
                 </label>
               </div>
             )}
