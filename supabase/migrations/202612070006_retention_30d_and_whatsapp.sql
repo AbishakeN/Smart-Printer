@@ -2,6 +2,24 @@
 -- Migration 006: 30-Day Document Retention, Deletion Logs & WhatsApp Notifications
 -- ============================================================================
 
+do $$ begin
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'set_updated_at'
+  ) then
+    execute $fn$
+      create function public.set_updated_at()
+      returns trigger language plpgsql as $t$
+      begin
+        new.updated_at = now();
+        return new;
+      end;
+      $t$;
+    $fn$;
+  end if;
+end $$;
+
 -- 1. Optional WhatsApp opt-in columns & nullable original_path after deletion
 alter table public.profiles
   add column if not exists whatsapp_number text,
@@ -117,14 +135,24 @@ create policy "Users can read own retained documents"
 drop policy if exists "Shop operators can read retained documents" on public.retained_documents;
 create policy "Shop operators can read retained documents"
   on public.retained_documents for select
-  using (public.is_shop_operator(shop_id));
+  using (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid()
+      and p.active = true
+      and p.role::text in ('super_admin', 'admin', 'staff')
+      and (p.role::text = 'super_admin' or p.shop_id = public.retained_documents.shop_id)
+  ));
 
 drop policy if exists "Admins can read deletion logs" on public.document_deletion_logs;
 create policy "Admins can read deletion logs"
   on public.document_deletion_logs for select
   using (exists (
     select 1 from public.retained_documents d
-    where d.id = retained_document_id and public.is_shop_admin(d.shop_id)
+    join public.profiles p on p.id = auth.uid()
+    where d.id = public.document_deletion_logs.retained_document_id
+      and p.active = true
+      and p.role::text in ('super_admin', 'admin')
+      and (p.role::text = 'super_admin' or p.shop_id = d.shop_id)
   ));
 
 drop policy if exists "Users can read own whatsapp notifications" on public.whatsapp_notifications;
@@ -135,7 +163,16 @@ create policy "Users can read own whatsapp notifications"
 drop policy if exists "Shop admins can read whatsapp notifications" on public.whatsapp_notifications;
 create policy "Shop admins can read whatsapp notifications"
   on public.whatsapp_notifications for select
-  using (shop_id is null and public.current_user_role() = 'super_admin' or public.is_shop_admin(shop_id));
+  using (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid()
+      and p.active = true
+      and p.role::text in ('super_admin', 'admin')
+      and (
+        p.role::text = 'super_admin'
+        or (public.whatsapp_notifications.shop_id is not null and p.shop_id = public.whatsapp_notifications.shop_id)
+      )
+  ));
 
 -- Update retention RPC so 30-day retained files are handled cleanly via retained_documents + legacy print_jobs
 grant select, insert, update, delete on public.retained_documents, public.document_deletion_logs, public.whatsapp_notifications to authenticated;

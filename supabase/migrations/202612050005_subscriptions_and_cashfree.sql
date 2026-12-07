@@ -2,6 +2,24 @@
 -- Migration 005: Subscription Plans, User Subscriptions, Transactions & Cashfree Webhooks
 -- ============================================================================
 
+do $$ begin
+  if not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'set_updated_at'
+  ) then
+    execute $fn$
+      create function public.set_updated_at()
+      returns trigger language plpgsql as $t$
+      begin
+        new.updated_at = now();
+        return new;
+      end;
+      $t$;
+    $fn$;
+  end if;
+end $$;
+
 -- 1. Subscription Plans Catalog (3 plans: Monthly ₹399, Yearly ₹3,999, Lifetime ₹9,999)
 create table if not exists public.subscription_plans (
   id text primary key check (id in ('monthly', 'yearly', 'lifetime')),
@@ -202,8 +220,14 @@ create policy "Anyone can read active subscription plans"
 drop policy if exists "Super admin can manage subscription plans" on public.subscription_plans;
 create policy "Super admin can manage subscription plans"
   on public.subscription_plans for all
-  using (public.current_user_role() = 'super_admin')
-  with check (public.current_user_role() = 'super_admin');
+  using (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.active = true and p.role::text = 'super_admin'
+  ))
+  with check (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.active = true and p.role::text = 'super_admin'
+  ));
 
 drop policy if exists "Users can read own subscriptions" on public.user_subscriptions;
 create policy "Users can read own subscriptions"
@@ -213,8 +237,14 @@ create policy "Users can read own subscriptions"
 drop policy if exists "Admins can view and manage subscriptions" on public.user_subscriptions;
 create policy "Admins can view and manage subscriptions"
   on public.user_subscriptions for all
-  using (public.current_user_role() in ('super_admin', 'admin'))
-  with check (public.current_user_role() in ('super_admin', 'admin'));
+  using (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.active = true and p.role::text in ('super_admin', 'admin')
+  ))
+  with check (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.active = true and p.role::text in ('super_admin', 'admin')
+  ));
 
 drop policy if exists "Users can read own subscription transactions" on public.subscription_transactions;
 create policy "Users can read own subscription transactions"
@@ -224,13 +254,22 @@ create policy "Users can read own subscription transactions"
 drop policy if exists "Admins can view and manage subscription transactions" on public.subscription_transactions;
 create policy "Admins can view and manage subscription transactions"
   on public.subscription_transactions for all
-  using (public.current_user_role() in ('super_admin', 'admin'))
-  with check (public.current_user_role() in ('super_admin', 'admin'));
+  using (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.active = true and p.role::text in ('super_admin', 'admin')
+  ))
+  with check (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.active = true and p.role::text in ('super_admin', 'admin')
+  ));
 
 drop policy if exists "Admins can read webhook events" on public.webhook_events;
 create policy "Admins can read webhook events"
   on public.webhook_events for select
-  using (public.current_user_role() in ('super_admin', 'admin'));
+  using (exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.active = true and p.role::text in ('super_admin', 'admin')
+  ));
 
 -- Schema & table grants
 grant select on public.subscription_plans to anon;
