@@ -5,9 +5,11 @@ import type {
   PaperSize,
   PrintMarginsMm,
   PrintSettings,
+  RetainedDocumentStatus,
   ServiceType,
   SubscriptionPlan,
   SubscriptionStatus,
+  WhatsAppDeliveryStatus,
 } from './types.js';
 
 export const PAPER_DIMENSIONS_MM: Record<Exclude<PaperSize, 'CUSTOM'>, { width: number; height: number; label: string }> = {
@@ -340,4 +342,28 @@ export const SUBSCRIPTION_STATUS_META: Record<
   expired: { label: 'Expired', tone: 'danger' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
   suspended: { label: 'Suspended', tone: 'danger' },
+};
+
+export const DOCUMENT_RETENTION_DAYS = 30;
+
+export const RETENTION_STATUS_META: Record<
+  RetainedDocumentStatus,
+  { label: string; tone: 'info' | 'warning' | 'success' | 'danger' | 'neutral' }
+> = {
+  active: { label: 'Retained (30d)', tone: 'success' },
+  expired: { label: 'Expired', tone: 'warning' },
+  deleted: { label: 'Deleted', tone: 'neutral' },
+  deletion_failed: { label: 'Deletion Failed', tone: 'danger' },
+};
+
+export const WHATSAPP_STATUS_META: Record<
+  WhatsAppDeliveryStatus | 'not_sent',
+  { label: string; tone: 'info' | 'warning' | 'success' | 'danger' | 'neutral' }
+> = {
+  not_sent: { label: 'Not Requested', tone: 'neutral' },
+  pending: { label: 'Pending', tone: 'warning' },
+  sent: { label: 'Sent', tone: 'info' },
+  delivered: { label: 'Delivered', tone: 'success' },
+  read: { label: 'Read', tone: 'success' },
+  failed: { label: 'Failed', tone: 'danger' },
 };

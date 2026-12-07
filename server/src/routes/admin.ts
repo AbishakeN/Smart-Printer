@@ -11,6 +11,11 @@ import {
   adminUpdateSubscriptionStatus,
   getAdminSubscriptionsOverview,
 } from '../services/subscriptionService.js';
+import {
+  getAdminRetentionOverview,
+  runRetentionCleanupSweep,
+} from '../services/retentionService.js';
+import { retryFailedWhatsAppNotifications } from '../services/whatsappService.js';
 
 export const adminRouter = Router();
 
@@ -302,6 +307,47 @@ adminRouter.get('/subscriptions/export', requireRole('super_admin', 'admin'), as
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="smartprint-subscriptions.csv"');
     res.send(csv);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin 30-Day Retention & WhatsApp Monitoring
+adminRouter.get('/retention', requireRole('super_admin', 'admin'), async (req, res, next) => {
+  try {
+    const shopId = typeof req.query.shopId === 'string' ? req.query.shopId : req.authUser?.shopId ?? undefined;
+    const filter = typeof req.query.filter === 'string' ? req.query.filter : 'all';
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+
+    if (shopId && !assertShopAccess(req.authUser!, shopId)) {
+      throw new AppError('Forbidden', 403);
+    }
+
+    const overview = await getAdminRetentionOverview({
+      shopId,
+      isSuperAdmin: req.authUser!.role === 'super_admin',
+      filter,
+      search,
+    });
+    res.json(overview);
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/retention/run-cleanup', requireRole('super_admin', 'admin'), async (_req, res, next) => {
+  try {
+    const result = await runRetentionCleanupSweep({ triggeredBy: 'manual_admin', batchLimit: 100 });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/whatsapp/retry', requireRole('super_admin', 'admin'), async (_req, res, next) => {
+  try {
+    const result = await retryFailedWhatsAppNotifications(25);
+    res.json({ ok: true, ...result });
   } catch (err) {
     next(err);
   }

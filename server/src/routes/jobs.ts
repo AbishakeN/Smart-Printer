@@ -31,6 +31,10 @@ import { applyImageEditsWithSharp, processUploadedDocument } from '../services/c
 import { createNotification, notifyShopAdmins } from '../services/notificationService.js';
 import { generatePrintReadyPdf } from '../services/printPdfService.js';
 import {
+  compute30DayExpiry,
+  recordUploadedRetainedDocument,
+} from '../services/retentionService.js';
+import {
   createSignedAccessUrl,
   downloadPrivateObject,
   removePrivateObjects,
@@ -390,6 +394,18 @@ jobsRouter.post(
 
         if (error || !fileRow) throw new AppError(error?.message ?? 'Failed to save file metadata', 400);
         insertedFiles.push(fileRow as PrintJobFile);
+
+        const waNum = typeof req.body?.whatsappNumber === 'string' ? req.body.whatsappNumber : undefined;
+        const waOptIn = req.body?.whatsappOptIn === true || req.body?.whatsappOptIn === 'true';
+
+        await recordUploadedRetainedDocument({
+          fileRow: fileRow as PrintJobFile,
+          job,
+          authUser: req.authUser,
+          whatsappNumberOverride: waNum,
+          whatsappOptInOverride: waOptIn,
+          req,
+        });
       }
 
       await invalidateApprovalsIfNeeded(
@@ -401,9 +417,12 @@ jobsRouter.post(
 
       await recomputeAndSaveLayout(jobId);
 
+      const retentionExpiresAt = compute30DayExpiry(new Date()).toISOString();
+      const jobPatch: Record<string, unknown> = { expires_at: retentionExpiresAt };
       if (job.status === 'uploaded' || job.status === 'processing') {
-        await supabase.from('print_jobs').update({ status: 'uploaded' }).eq('id', jobId);
+        jobPatch.status = 'uploaded';
       }
+      await supabase.from('print_jobs').update(jobPatch).eq('id', jobId);
 
       const enriched = await Promise.all(
         insertedFiles.map(async (f) => {
@@ -436,28 +455,53 @@ jobsRouter.get('/:jobId', requireCustomerOrOperator, async (req, res, next) => {
     if (!job) throw new AppError('Job not found', 404);
     if (!canAccessJob(req, job)) throw new AppError('Forbidden', 403);
 
-    const [{ data: files }, { data: history }, { data: approvals }, { data: edits }] = await Promise.all([
-      supabase.from('print_job_files').select('*').eq('job_id', jobId).order('sequence_number', { ascending: true }),
-      supabase.from('print_job_history').select('*').eq('job_id', jobId).order('created_at', { ascending: true }),
-      supabase.from('print_approvals').select('*').eq('job_id', jobId).order('approved_at', { ascending: false }),
-      supabase.from('print_job_edits').select('*').eq('job_id', jobId).order('created_at', { ascending: false }).limit(20),
-    ]);
+    const [{ data: files }, { data: history }, { data: approvals }, { data: edits }, { data: retainedRows }] =
+      await Promise.all([
+        supabase.from('print_job_files').select('*').eq('job_id', jobId).order('sequence_number', { ascending: true }),
+        supabase.from('print_job_history').select('*').eq('job_id', jobId).order('created_at', { ascending: true }),
+        supabase.from('print_approvals').select('*').eq('job_id', jobId).order('approved_at', { ascending: false }),
+        supabase.from('print_job_edits').select('*').eq('job_id', jobId).order('created_at', { ascending: false }).limit(20),
+        supabase.from('retained_documents').select('file_id, document_status, expires_at').eq('job_id', jobId),
+      ]);
+
+    const jobExpired = Boolean(job.expires_at && new Date(job.expires_at).getTime() <= Date.now());
+    const retainedByFile = new Map(
+      ((retainedRows ?? []) as Array<{ file_id: string | null; document_status: string; expires_at: string }>)
+        .filter((r) => r.file_id)
+        .map((r) => [r.file_id!, r])
+    );
 
     const [filesWithUrls, previewUrl] = await Promise.all([
       Promise.all(
         (files ?? []).map(async (f) => {
+          const rMeta = retainedByFile.get(f.id);
+          const fileExpired =
+            jobExpired ||
+            Boolean(
+              rMeta &&
+                (rMeta.document_status !== 'active' || new Date(rMeta.expires_at).getTime() <= Date.now())
+            );
+          if (fileExpired) {
+            return {
+              ...f,
+              retention_expired: true,
+              signed_original_url: null,
+              signed_processed_url: null,
+            };
+          }
           const [signed_original_url, signed_processed_url] = await Promise.all([
             createSignedAccessUrl(f.original_path),
             createSignedAccessUrl(f.processed_path),
           ]);
           return {
             ...f,
+            retention_expired: false,
             signed_original_url,
             signed_processed_url,
           };
         })
       ),
-      createSignedAccessUrl(job.preview_path),
+      jobExpired ? Promise.resolve(null) : createSignedAccessUrl(job.preview_path),
     ]);
 
     res.json({

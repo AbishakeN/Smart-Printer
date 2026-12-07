@@ -7,16 +7,19 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { generalLimiter } from './middleware/rateLimit.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { cronRouter } from './routes/cron.js';
 import { jobsRouter } from './routes/jobs.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { paymentsRouter } from './routes/payments.js';
 import { printersRouter } from './routes/printers.js';
 import { reportsRouter } from './routes/reports.js';
+import { retainedDocumentsRouter } from './routes/retainedDocuments.js';
 import { servicesRouter } from './routes/services.js';
 import { shopsRouter } from './routes/shops.js';
 import { storageRouter } from './routes/storage.js';
 import { subscriptionsRouter } from './routes/subscriptions.js';
 import { superAdminRouter } from './routes/superAdmin.js';
+import { webhooksRouter } from './routes/webhooks.js';
 
 export function createApp() {
   const app = express();
@@ -79,6 +82,9 @@ export function createApp() {
   app.use('/api/storage', storageRouter);
   app.use('/api/subscriptions', subscriptionsRouter);
   app.use('/api/payments', paymentsRouter);
+  app.use('/api/retained-documents', retainedDocumentsRouter);
+  app.use('/api/webhooks', webhooksRouter);
+  app.use('/api/cron', cronRouter);
 
   app.use(errorHandler);
   return app;

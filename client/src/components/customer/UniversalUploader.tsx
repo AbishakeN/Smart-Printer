@@ -154,6 +154,9 @@ export function UniversalUploader({
         <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
           Supports PDF, DOCX, TXT, XLSX, CSV, JPG, PNG, WEBP, TIFF (max {maxSizeMb} MB)
         </p>
+        <p className="mt-0.5 text-[11px] font-medium text-[var(--color-primary)]">
+          Your document will be automatically deleted after 30 days. Eligible uploads can be reprinted without re-uploading.
+        </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
           <Button type="button" onClick={() => inputRef.current?.click()} disabled={uploading}>

@@ -22,6 +22,7 @@ import { ReportsPage } from '@/pages/admin/ReportsPage';
 import { SettingsPage } from '@/pages/admin/SettingsPage';
 import { SuperAdminPanel } from '@/pages/admin/SuperAdminPanel';
 import { AdminSubscriptionsPage } from '@/pages/admin/AdminSubscriptionsPage';
+import { AdminRetentionPage } from '@/pages/admin/AdminRetentionPage';
 import { PricingPage } from '@/pages/PricingPage';
 import { SubscriptionDashboardPage } from '@/pages/SubscriptionDashboardPage';
 import { ProWorkspacePage } from '@/pages/ProWorkspacePage';
@@ -239,6 +240,14 @@ export function App() {
                 element={
                   <RequireOperator>
                     <AdminSubscriptionsPage />
+                  </RequireOperator>
+                }
+              />
+              <Route
+                path="/admin/retention"
+                element={
+                  <RequireOperator>
+                    <AdminRetentionPage />
                   </RequireOperator>
                 }
               />

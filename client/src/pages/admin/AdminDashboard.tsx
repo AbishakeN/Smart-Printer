@@ -10,7 +10,7 @@ import {
   Eye,
   Inbox,
 } from 'lucide-react';
-import { JOB_STATUS_META, type PrintJob, type Printer as PrinterType } from '@smartprint/shared';
+import { JOB_STATUS_META, type AdminRetentionStats, type PrintJob, type Printer as PrinterType } from '@smartprint/shared';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import {
   Badge,
@@ -89,6 +89,16 @@ export function AdminDashboard({
     queryKey: ['printers', shopId],
     queryFn: () => apiFetch<{ printers: PrinterType[] }>(`/printers/${shopId}`),
     enabled: Boolean(shopId),
+  });
+
+  const canViewRetention = Boolean(user && ['super_admin', 'admin'].includes(user.role));
+  const { data: retentionSummary } = useQuery({
+    queryKey: ['admin-retention-summary', shopId],
+    queryFn: () =>
+      apiFetch<{ stats: AdminRetentionStats }>(
+        `/admin/retention${shopId ? `?shopId=${encodeURIComponent(shopId)}` : ''}`
+      ),
+    enabled: canViewRetention,
   });
 
   const counts = data?.counts;
@@ -370,6 +380,44 @@ export function AdminDashboard({
             )}
           </CardContent>
         </Card>
+
+        {canViewRetention && (
+          <Card className="col-span-12">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-3">
+              <div>
+                <CardTitle>30-Day Document Retention & WhatsApp Alerts</CardTitle>
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  Automated storage cleanup, expiring files, and Meta WhatsApp delivery summary.
+                </p>
+              </div>
+              <Link
+                to="/admin/retention"
+                className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
+              >
+                Open Retention & WhatsApp Logs
+              </Link>
+            </CardHeader>
+            <CardContent className="grid gap-3 pt-4 sm:grid-cols-4 lg:grid-cols-7">
+              {[
+                { label: 'Retained Docs', value: retentionSummary?.stats.totalRetainedDocuments ?? 0 },
+                { label: 'Expiring <=7d', value: retentionSummary?.stats.expiringWithin7Days ?? 0 },
+                { label: 'Expired', value: retentionSummary?.stats.expiredDocuments ?? 0 },
+                { label: 'Deleted', value: retentionSummary?.stats.successfullyDeletedDocuments ?? 0 },
+                { label: 'Failed Deletes', value: retentionSummary?.stats.failedDeletionAttempts ?? 0 },
+                { label: 'WhatsApp Sent', value: retentionSummary?.stats.whatsappMessagesSent ?? 0 },
+                { label: 'WA Failures', value: retentionSummary?.stats.whatsappDeliveryFailures ?? 0 },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] p-3"
+                >
+                  <p className="text-[11px] font-medium text-[var(--color-text-secondary)]">{item.label}</p>
+                  <p className="mt-1 text-xl font-bold">{item.value}</p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
       </div>
     </AdminLayout>
   );

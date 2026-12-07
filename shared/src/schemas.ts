@@ -201,3 +201,17 @@ export const adminUpdateSubscriptionStatusSchema = z.object({
   status: z.enum(['active', 'expired', 'cancelled', 'suspended']),
   reason: z.string().trim().min(3).max(500),
 });
+
+export const whatsappPreferencesSchema = z.object({
+  whatsappNumber: z
+    .string()
+    .trim()
+    .regex(/^\+?[1-9]\d{9,14}$/, 'Enter a valid WhatsApp number with country code (e.g. +919876543210)'),
+  whatsappOptIn: z.boolean(),
+});
+
+export const reprintDocumentSchema = z.object({
+  customerName: z.string().trim().max(100).optional(),
+  customerNote: z.string().trim().max(500).optional(),
+  serviceType: serviceTypeSchema.optional(),
+});

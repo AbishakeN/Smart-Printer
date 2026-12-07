@@ -19,6 +19,7 @@ import {
   type Shop,
 } from '@smartprint/shared';
 import { CustomerLayout } from '@/components/layout/CustomerLayout';
+import { RetainedDocumentsSection } from '@/components/customer/RetainedDocumentsSection';
 import { Button } from '@/components/ui/Button';
 import { Badge, Card, CardContent, CardHeader, CardTitle, ProgressBar, Skeleton } from '@/components/ui/Primitives';
 import { useRealtimeJob } from '@/hooks/useRealtimeJob';
@@ -95,6 +96,8 @@ export function JobTracker() {
               ))}
             </div>
           )}
+
+          <RetainedDocumentsSection shopId={shopId} />
         </div>
       </CustomerLayout>
     );
@@ -192,6 +195,13 @@ export function JobTracker() {
                 <p className="font-semibold">{files.length} file(s)</p>
               </div>
             </div>
+
+            {job.expires_at && (
+              <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
+                Your document will be automatically deleted after 30 days (on{' '}
+                <strong className="text-[var(--color-text-primary)]">{formatDateTime(job.expires_at)}</strong>).
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2 pt-2">
               {(job.status === 'changes_requested' || job.status === 'uploaded') && (

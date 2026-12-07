@@ -41,6 +41,7 @@ const adminNav = [
   { label: 'Printing Services', to: '/admin/services', icon: Layers },
   { label: 'Users & Staff', to: '/admin/users', icon: Users },
   { label: 'Subscriptions', to: '/admin/subscriptions', icon: CreditCard },
+  { label: 'Retention & WhatsApp', to: '/admin/retention', icon: ShieldCheck },
   { label: 'Reports', to: '/admin/reports', icon: BarChart3 },
   { label: 'Settings', to: '/admin/settings', icon: Settings },
 ];

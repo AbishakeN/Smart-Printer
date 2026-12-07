@@ -20,6 +20,8 @@ export function AccountLoginPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -29,7 +31,13 @@ export function AccountLoginPage() {
     setLoading(true);
     try {
       if (mode === 'signup') {
-        await register(name, email, password);
+        await register(
+          name,
+          email,
+          password,
+          whatsappNumber.trim() || undefined,
+          whatsappOptIn
+        );
         toast({ title: 'Account created', description: 'You are now signed in.', tone: 'success' });
       } else {
         await signIn(email, password);
@@ -156,6 +164,29 @@ export function AccountLoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
+
+            {mode === 'signup' && (
+              <div className="space-y-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3">
+                <label className="block text-xs font-semibold">
+                  WhatsApp Number (Optional — for 30-day reprint alerts)
+                </label>
+                <Input
+                  type="tel"
+                  placeholder="e.g. +919876543210"
+                  value={whatsappNumber}
+                  onChange={(e) => setWhatsappNumber(e.target.value)}
+                />
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={whatsappOptIn}
+                    onChange={(e) => setWhatsappOptIn(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[var(--color-primary)]"
+                  />
+                  <span>Send WhatsApp confirmation & 30-day expiry alerts on upload</span>
+                </label>
+              </div>
+            )}
 
             <Button type="submit" className="w-full" size="lg" disabled={loading}>
               {mode === 'signup' ? <UserPlus className="h-4 w-4" /> : <Lock className="h-4 w-4" />}

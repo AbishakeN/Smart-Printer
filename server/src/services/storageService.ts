@@ -49,5 +49,8 @@ export async function removePrivateObjects(paths: Array<string | null | undefine
   const validPaths = paths.filter((p): p is string => Boolean(p));
   if (validPaths.length === 0) return;
   const supabase = getSupabaseAdmin();
-  await supabase.storage.from(env.SUPABASE_STORAGE_BUCKET).remove(validPaths);
+  const { error } = await supabase.storage.from(env.SUPABASE_STORAGE_BUCKET).remove(validPaths);
+  if (error) {
+    throw new Error(`Storage delete failed: ${error.message}`);
+  }
 }

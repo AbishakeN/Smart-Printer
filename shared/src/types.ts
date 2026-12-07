@@ -411,3 +411,89 @@ export interface AdminSubscriptionStats {
   failedPayments: number;
   pendingPayments: number;
 }
+
+export type RetainedDocumentStatus = 'active' | 'expired' | 'deleted' | 'deletion_failed';
+
+export interface RetainedDocument {
+  id: string;
+  file_id: string | null;
+  job_id: string | null;
+  shop_id: string;
+  user_id: string | null;
+  customer_session_id: string;
+  user_display_name: string | null;
+  original_filename: string;
+  file_type: string;
+  mime_type: string;
+  file_size_bytes: number;
+  page_count: number;
+  original_storage_path: string | null;
+  processed_storage_path: string | null;
+  uploaded_at: string;
+  expires_at: string;
+  document_status: RetainedDocumentStatus;
+  deletion_attempts: number;
+  last_deletion_error: string | null;
+  next_retry_at: string | null;
+  deleted_at: string | null;
+  reprint_count: number;
+  last_reprinted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  remaining_days?: number;
+  reprint_eligible?: boolean;
+  whatsapp_status?: WhatsAppDeliveryStatus | 'not_sent';
+  shop_slug?: string;
+}
+
+export type WhatsAppDeliveryStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
+
+export interface WhatsAppNotification {
+  id: string;
+  retained_document_id: string | null;
+  job_id: string | null;
+  shop_id: string | null;
+  user_id: string | null;
+  customer_session_id: string | null;
+  recipient_name: string;
+  whatsapp_number: string;
+  template_name: string;
+  idempotency_key: string;
+  meta_message_id: string | null;
+  delivery_status: WhatsAppDeliveryStatus;
+  retry_count: number;
+  max_retries: number;
+  next_retry_at: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  template_variables: Record<string, string>;
+  rendered_preview: string;
+  sent_at: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
+  failed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentDeletionLog {
+  id: string;
+  retained_document_id: string;
+  original_filename: string;
+  deleted_paths: string[];
+  status: 'deleted' | 'failed' | 'skipped';
+  attempt_number: number;
+  error_message: string | null;
+  triggered_by: string;
+  created_at: string;
+}
+
+export interface AdminRetentionStats {
+  totalRetainedDocuments: number;
+  expiringWithin7Days: number;
+  expiredDocuments: number;
+  successfullyDeletedDocuments: number;
+  failedDeletionAttempts: number;
+  whatsappMessagesSent: number;
+  whatsappDeliveryFailures: number;
+}

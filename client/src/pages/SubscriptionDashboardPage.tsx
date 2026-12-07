@@ -24,6 +24,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle, Input, Skeleton } from
 import { useAuth } from '@/hooks/useAuth';
 import { ThemeToggle } from '@/hooks/useTheme';
 import { useToast } from '@/hooks/useToast';
+import { RetainedDocumentsSection } from '@/components/customer/RetainedDocumentsSection';
 import { apiFetch, downloadAuthenticatedFile } from '@/lib/api';
 import { launchCashfreeCheckout } from '@/lib/cashfree';
 import { formatDateTime } from '@/lib/utils';
@@ -377,6 +378,8 @@ export function SubscriptionDashboardPage() {
             )}
           </CardContent>
         </Card>
+
+        <RetainedDocumentsSection />
       </main>
 
       {renewOpen && sub && !sub.is_lifetime && (

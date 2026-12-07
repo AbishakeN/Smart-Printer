@@ -8,6 +8,12 @@
       "includeFiles": "{server/dist/**,shared/dist/**}"
     }
   },
+  "crons": [
+    {
+      "path": "/api/cron/retention-cleanup",
+      "schedule": "0 2 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api",

@@ -17,7 +17,13 @@ interface AuthContextValue {
   user: CurrentUser | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (
+    name: string,
+    email: string,
+    password: string,
+    whatsappNumber?: string,
+    whatsappOptIn?: boolean
+  ) => Promise<void>;
   signOut: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -103,11 +109,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryClient.clear();
   };
 
-  const register = async (name: string, email: string, password: string) => {
+  const register = async (
+    name: string,
+    email: string,
+    password: string,
+    whatsappNumber?: string,
+    whatsappOptIn?: boolean
+  ) => {
     queryClient.clear();
     const res = await apiFetch<{ accessToken: string; user: CurrentUser }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        ...(whatsappNumber ? { whatsappNumber } : {}),
+        ...(whatsappOptIn !== undefined ? { whatsappOptIn } : {}),
+      }),
     });
     if (supabase) {
       await supabase.auth.signInWithPassword({ email, password }).catch(() => {});

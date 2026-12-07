@@ -33,6 +33,9 @@ interface LocalDatabaseState {
   user_subscriptions: Row[];
   subscription_transactions: Row[];
   webhook_events: Row[];
+  retained_documents: Row[];
+  document_deletion_logs: Row[];
+  whatsapp_notifications: Row[];
 }
 
 const EMPTY_STATE: LocalDatabaseState = {
@@ -54,12 +57,15 @@ const EMPTY_STATE: LocalDatabaseState = {
   user_subscriptions: [],
   subscription_transactions: [],
   webhook_events: [],
+  retained_documents: [],
+  document_deletion_logs: [],
+  whatsapp_notifications: [],
 };
 
 const TABLE_DEFAULTS: Partial<Record<keyof LocalDatabaseState, Row>> = {
   shops: { active: true, qr_enabled: true, qr_version: 1, retention_days: 7 },
   shop_qr_codes: { enabled: true, is_primary: false },
-  profiles: { active: true, can_print_approved: true, role: 'customer' },
+  profiles: { active: true, can_print_approved: true, role: 'customer', whatsapp_opt_in: false },
   printers: { status: 'online', is_default: false, default_paper_size: 'A4' },
   shop_services: { enabled: true, sort_order: 0, configuration: {} },
   print_jobs: { status: 'uploaded', page_count: 1, sheet_count: 1, copies: 1, current_version: 1 },
@@ -69,6 +75,9 @@ const TABLE_DEFAULTS: Partial<Record<keyof LocalDatabaseState, Row>> = {
   user_subscriptions: { status: 'pending', is_lifetime: false, currency: 'INR', amount_paid: 0, payment_status: 'pending', webhook_status: 'not_received' },
   subscription_transactions: { currency: 'INR', action_type: 'purchase', payment_status: 'pending', webhook_status: 'not_received', raw_gateway_payload: {} },
   webhook_events: { provider: 'cashfree', signature_valid: false, processing_status: 'received', payload: {} },
+  retained_documents: { document_status: 'active', deletion_attempts: 0, reprint_count: 0, file_size_bytes: 0, page_count: 1 },
+  document_deletion_logs: { deleted_paths: [], attempt_number: 1, triggered_by: 'scheduler' },
+  whatsapp_notifications: { delivery_status: 'pending', retry_count: 0, max_retries: 3, template_variables: {}, rendered_preview: '' },
 };
 
 const workerSuffix = process.env.VITEST_WORKER_ID ? `.worker-${process.env.VITEST_WORKER_ID}` : '';

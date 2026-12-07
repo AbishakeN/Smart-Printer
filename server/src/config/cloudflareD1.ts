@@ -25,6 +25,8 @@ const JSON_COLUMNS = new Set([
   'features',
   'raw_gateway_payload',
   'payload',
+  'deleted_paths',
+  'template_variables',
 ]);
 
 const BOOLEAN_COLUMNS = new Set([
@@ -37,12 +39,13 @@ const BOOLEAN_COLUMNS = new Set([
   'read',
   'is_lifetime',
   'signature_valid',
+  'whatsapp_opt_in',
 ]);
 
 const TABLE_DEFAULTS: Record<string, Row> = {
   shops: { active: 1, qr_enabled: 1, qr_version: 1, retention_days: 7 },
   shop_qr_codes: { enabled: 1, is_primary: 0 },
-  profiles: { active: 1, can_print_approved: 1, role: 'customer' },
+  profiles: { active: 1, can_print_approved: 1, role: 'customer', whatsapp_opt_in: 0 },
   printers: { status: 'online', is_default: 0, default_paper_size: 'A4' },
   shop_services: { enabled: 1, sort_order: 0, configuration: {} },
   print_jobs: { status: 'uploaded', page_count: 1, sheet_count: 1, copies: 1, current_version: 1 },
@@ -52,6 +55,9 @@ const TABLE_DEFAULTS: Record<string, Row> = {
   user_subscriptions: { status: 'pending', is_lifetime: 0, currency: 'INR', amount_paid: 0, payment_status: 'pending', webhook_status: 'not_received' },
   subscription_transactions: { currency: 'INR', action_type: 'purchase', payment_status: 'pending', webhook_status: 'not_received', raw_gateway_payload: {} },
   webhook_events: { provider: 'cashfree', signature_valid: 0, processing_status: 'received', payload: {} },
+  retained_documents: { document_status: 'active', deletion_attempts: 0, reprint_count: 0, file_size_bytes: 0, page_count: 1 },
+  document_deletion_logs: { deleted_paths: [], attempt_number: 1, triggered_by: 'scheduler' },
+  whatsapp_notifications: { delivery_status: 'pending', retry_count: 0, max_retries: 3, template_variables: {}, rendered_preview: '' },
 };
 
 const UPSERT_CONFLICTS: Record<string, string> = {
@@ -63,6 +69,8 @@ const UPSERT_CONFLICTS: Record<string, string> = {
   subscription_plans: 'id',
   subscription_transactions: 'cashfree_order_id',
   webhook_events: 'event_key',
+  retained_documents: 'file_id',
+  whatsapp_notifications: 'idempotency_key',
 };
 
 function sanitizeIdent(ident: string): string {
