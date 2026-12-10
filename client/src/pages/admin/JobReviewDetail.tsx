@@ -23,6 +23,7 @@ import {
   type Printer as PrinterType,
 } from '@smartprint/shared';
 import { AdminLayout } from '@/components/layout/AdminLayout';
+import { QuickReviewModal } from '@/components/admin/QuickReviewModal';
 import { DocumentEditor } from '@/components/editor/DocumentEditor';
 import { SheetLayoutEditor } from '@/components/editor/SheetLayoutEditor';
 import { PrintPreviewPanel } from '@/components/editor/PrintPreviewModal';
@@ -31,6 +32,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Input, Select, Skeleton } from '@/components/ui/Primitives';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
+import { submitAdminApproval } from '@/lib/adminReview';
 import { apiFetch } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
 
@@ -46,6 +48,8 @@ export function JobReviewDetail() {
   const [activeFileId, setActiveFileId] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [selectedPrinterId, setSelectedPrinterId] = useState('');
+  const [hasPendingEdits, setHasPendingEdits] = useState(false);
+  const [reviewModalMode, setReviewModalMode] = useState<'rejected' | 'changes_requested' | null>(null);
   const [busy, setBusy] = useState(false);
 
   const { data, isLoading, refetch } = useQuery({
@@ -70,6 +74,7 @@ export function JobReviewDetail() {
     if (!data?.job) return;
     setPrintSettings({ ...DEFAULT_PRINT_SETTINGS, ...data.job.print_settings });
     setLayoutSettings(data.job.layout_settings);
+    setHasPendingEdits(false);
     if (!activeFileId) {
       const img = data.files.find((f) => f.mime_type.startsWith('image/'));
       setActiveFileId(img?.id ?? data.files[0]?.id ?? null);
@@ -111,6 +116,7 @@ export function JobReviewDetail() {
         }),
       });
       await refetch();
+      setHasPendingEdits(false);
       toast({ title: 'Admin layout & print settings saved', tone: 'success' });
     } catch (err) {
       toast({ title: 'Save failed', description: (err as Error).message, tone: 'error' });
@@ -139,19 +145,50 @@ export function JobReviewDetail() {
     }
   };
 
-  const handleReviewDecision = async (decision: 'approved' | 'rejected' | 'changes_requested') => {
+  const syncPendingEditsIfNeeded = async () => {
+    if (!hasPendingEdits) return;
+    await apiFetch(`/jobs/${job.id}/config`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        printSettings,
+        layoutSettings,
+      }),
+    });
+    setHasPendingEdits(false);
+  };
+
+  const handleQuickApproveAndPrint = async () => {
+    if (!selectedPrinterId) {
+      toast({ title: 'Select a target printer first', tone: 'warning' });
+      return;
+    }
     setBusy(true);
     try {
-      await apiFetch(`/jobs/${job.id}/config`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          printSettings,
-          layoutSettings,
-        }),
+      await syncPendingEditsIfNeeded();
+      await submitAdminApproval({
+        jobId: job.id,
+        printerId: selectedPrinterId,
+        notes: notes.trim() || undefined,
       });
+      toast({ title: 'Approved & dispatched to printer!', tone: 'success' });
+      navigate('/admin/queue');
+    } catch (err) {
+      toast({ title: 'Approve & Print failed', description: (err as Error).message, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const executeReviewDecision = async (
+    decision: 'approved' | 'rejected' | 'changes_requested',
+    decisionNotes?: string
+  ) => {
+    setBusy(true);
+    try {
+      await syncPendingEditsIfNeeded();
       await apiFetch(`/jobs/${job.id}/review`, {
         method: 'POST',
-        body: JSON.stringify({ decision, notes: notes.trim() || undefined }),
+        body: JSON.stringify({ decision, notes: decisionNotes?.trim() || undefined }),
       });
       toast({
         title:
@@ -162,12 +199,21 @@ export function JobReviewDetail() {
             : 'Changes Requested from Customer',
         tone: decision === 'approved' ? 'success' : 'warning',
       });
+      setReviewModalMode(null);
       await refetch();
     } catch (err) {
       toast({ title: 'Review action failed', description: (err as Error).message, tone: 'error' });
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleReviewDecision = (decision: 'approved' | 'rejected' | 'changes_requested') => {
+    if ((decision === 'rejected' || decision === 'changes_requested') && !notes.trim()) {
+      setReviewModalMode(decision);
+      return;
+    }
+    void executeReviewDecision(decision, notes);
   };
 
   const handleDispatchPrint = async () => {
@@ -222,14 +268,28 @@ export function JobReviewDetail() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {job.status === 'approved' && (user?.canPrintApproved || canApprove) && (
+              <Button variant="success" disabled={busy || !selectedPrinterId} onClick={handleDispatchPrint}>
+                <Printer className="h-4 w-4" /> Print Now
+              </Button>
+            )}
             {canApprove && (
               <>
+                {job.status !== 'approved' && (
+                  <Button
+                    variant="success"
+                    disabled={busy || !selectedPrinterId}
+                    onClick={() => void handleQuickApproveAndPrint()}
+                  >
+                    <Printer className="h-4 w-4" /> Approve & Print
+                  </Button>
+                )}
                 <Button
-                  variant="success"
+                  variant={job.status === 'approved' ? 'outline' : 'primary'}
                   disabled={busy}
                   onClick={() => handleReviewDecision('approved')}
                 >
-                  <CheckCircle2 className="h-4 w-4" /> Approve
+                  <CheckCircle2 className="h-4 w-4" /> {job.status === 'approved' ? 'Re-Approve' : 'Approve Only'}
                 </Button>
                 <Button
                   variant="outline"
@@ -250,53 +310,41 @@ export function JobReviewDetail() {
           </div>
         </div>
 
-        {/* Admin Notes & Direct Approved Print Bar */}
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card>
-            <CardContent className="flex flex-col gap-2 p-5">
-              <label className="text-xs font-semibold">
-                Admin Review Note (Required for Reject / Request Changes)
+        {/* Streamlined Printer & Optional Note Bar */}
+        <Card className={job.status === 'approved' ? 'border-[var(--color-success)] bg-[var(--color-success-soft)]/35' : ''}>
+          <CardContent className="grid gap-4 p-4 sm:grid-cols-2 lg:items-end">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold">
+                Target Printer {job.status === 'approved' ? '(Approved & Ready)' : '(Used for Approve & Print)'}
+              </label>
+              <Select
+                value={selectedPrinterId}
+                onChange={(e) => setSelectedPrinterId(e.target.value)}
+              >
+                {printers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.connection_type})
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold">
+                Customer Note (Optional for Approve · Quick reasons popup if empty on Reject)
               </label>
               <Input
-                placeholder="e.g. Please re-upload clearer back side of ID card"
+                placeholder="Optional note for customer..."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
-              {job.customer_note && (
-                <p className="text-xs text-[var(--color-text-secondary)]">
-                  <strong className="text-[var(--color-text-primary)]">Customer Note:</strong> {job.customer_note}
-                </p>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className={job.status === 'approved' ? 'border-[var(--color-success)] bg-[var(--color-success-soft)]/50' : ''}>
-            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
-              <div className="min-w-[180px] flex-1">
-                <label className="mb-1.5 block text-xs font-semibold">
-                  Target Printer ({job.status === 'approved' ? 'Approved & Ready' : 'Requires Approval First'})
-                </label>
-                <Select
-                  value={selectedPrinterId}
-                  onChange={(e) => setSelectedPrinterId(e.target.value)}
-                >
-                  {printers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.connection_type})
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <Button
-                className="mt-5"
-                disabled={job.status !== 'approved' || busy}
-                onClick={handleDispatchPrint}
-              >
-                <Printer className="h-4 w-4" /> Print Approved Job
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+            {job.customer_note && (
+              <p className="text-xs text-[var(--color-text-secondary)] sm:col-span-2">
+                <strong className="text-[var(--color-text-primary)]">Customer Note:</strong> {job.customer_note}
+              </p>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Navigation Tabs */}
         <div className="flex flex-wrap gap-1.5 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2">
@@ -328,7 +376,10 @@ export function JobReviewDetail() {
             <SheetLayoutEditor
               layout={layoutSettings}
               files={files}
-              onChange={setLayoutSettings}
+              onChange={(next) => {
+                setLayoutSettings(next);
+                setHasPendingEdits(true);
+              }}
               onAutoArrange={() => {
                 const specs = files.flatMap((f) =>
                   Array.from({ length: Math.max(1, f.page_count) }, (_, i) => ({
@@ -340,6 +391,7 @@ export function JobReviewDetail() {
                   }))
                 );
                 setLayoutSettings(computeSmartLayout(specs, printSettings, job.service_type));
+                setHasPendingEdits(true);
               }}
             />
             <PrintPreviewPanel
@@ -416,6 +468,7 @@ export function JobReviewDetail() {
                   }))
                 );
                 setLayoutSettings(computeSmartLayout(specs, next, job.service_type));
+                setHasPendingEdits(true);
               }}
             />
             <div className="flex justify-end">
@@ -517,6 +570,21 @@ export function JobReviewDetail() {
           </div>
         )}
       </div>
+
+      <QuickReviewModal
+        open={Boolean(reviewModalMode)}
+        mode={reviewModalMode || 'rejected'}
+        jobNumber={job.job_number}
+        initialNote={notes}
+        busy={busy}
+        onClose={() => setReviewModalMode(null)}
+        onConfirm={async (modalNote) => {
+          setNotes(modalNote);
+          if (reviewModalMode) {
+            await executeReviewDecision(reviewModalMode, modalNote);
+          }
+        }}
+      />
     </AdminLayout>
   );
 }

@@ -1,0 +1,54 @@
+import { apiFetch } from '@/lib/api';
+
+export interface ReviewDecisionResult {
+  dispatched: boolean;
+  mode?: string;
+  printablePdfUrl?: string;
+}
+
+export const QUICK_REVIEW_REASONS = [
+  'Blurry or unreadable scan',
+  'Missing back side / incomplete pages',
+  'Wrong document or paper size',
+  'Cut off or poorly cropped edges',
+] as const;
+
+/**
+ * Approves a print job on the backend (recording an immutable print_approvals row)
+ * and optionally dispatches it straight to the chosen printer in one operator flow.
+ */
+export async function submitAdminApproval(params: {
+  jobId: string;
+  printerId?: string;
+  notes?: string;
+}): Promise<ReviewDecisionResult> {
+  await apiFetch(`/jobs/${params.jobId}/review`, {
+    method: 'POST',
+    body: JSON.stringify({
+      decision: 'approved',
+      notes: params.notes?.trim() || undefined,
+    }),
+  });
+
+  if (!params.printerId) {
+    return { dispatched: false };
+  }
+
+  const dispatchRes = await apiFetch<{ printablePdfUrl?: string; mode: string }>(
+    `/printers/dispatch/${params.jobId}`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ printerId: params.printerId }),
+    }
+  );
+
+  if (dispatchRes.mode === 'virtual_pdf' && dispatchRes.printablePdfUrl) {
+    window.open(dispatchRes.printablePdfUrl, '_blank', 'noopener');
+  }
+
+  return {
+    dispatched: true,
+    mode: dispatchRes.mode,
+    printablePdfUrl: dispatchRes.printablePdfUrl,
+  };
+}

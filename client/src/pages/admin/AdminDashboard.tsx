@@ -9,9 +9,12 @@ import {
   Search,
   Eye,
   Inbox,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 import { JOB_STATUS_META, type AdminRetentionStats, type PrintJob, type Printer as PrinterType } from '@smartprint/shared';
 import { AdminLayout } from '@/components/layout/AdminLayout';
+import { QuickReviewModal } from '@/components/admin/QuickReviewModal';
 import {
   Badge,
   Card,
@@ -26,6 +29,8 @@ import {
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtimeJob } from '@/hooks/useRealtimeJob';
+import { useToast } from '@/hooks/useToast';
+import { submitAdminApproval } from '@/lib/adminReview';
 import { apiFetch } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
 
@@ -50,6 +55,7 @@ export function AdminDashboard({
   title?: string;
 }) {
   const { user } = useAuth();
+  const { toast } = useToast();
   const [searchParams] = useSearchParams();
   const shopId = user?.shopId || '';
   useRealtimeJob(undefined, shopId);
@@ -59,6 +65,8 @@ export function AdminDashboard({
   const [colourFilter, setColourFilter] = useState('all');
   const [paperFilter, setPaperFilter] = useState('all');
   const [search, setSearch] = useState(searchParams.get('q') || '');
+  const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [rejectTargetJob, setRejectTargetJob] = useState<PrintJob | null>(null);
 
   useEffect(() => {
     setStatusFilter(presetFilter);
@@ -69,7 +77,7 @@ export function AdminDashboard({
     if (q !== null) setSearch(q);
   }, [searchParams]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['admin-jobs', shopId, statusFilter, serviceFilter, colourFilter, paperFilter],
     queryFn: () => {
       const qs = new URLSearchParams({
@@ -112,6 +120,69 @@ export function AdminDashboard({
   );
   const printers = printersData?.printers ?? [];
   const onlinePrinters = printers.filter((p) => p.status === 'online').length;
+  const defaultPrinter = printers.find((p) => p.is_default && p.status === 'online') ?? printers.find((p) => p.is_default) ?? printers[0];
+  const canApprove = user?.role === 'super_admin' || user?.role === 'admin';
+  const canDispatch = Boolean(defaultPrinter && (user?.canPrintApproved || canApprove));
+
+  const handleQuickApprove = async (job: PrintJob, andPrint: boolean) => {
+    if (andPrint && !defaultPrinter) {
+      toast({ title: 'No printer configured yet', tone: 'warning' });
+      return;
+    }
+    setBusyJobId(job.id);
+    try {
+      const targetPrinterId = andPrint ? job.selected_printer_id || defaultPrinter?.id : undefined;
+      await submitAdminApproval({ jobId: job.id, printerId: targetPrinterId });
+      toast({
+        title: andPrint ? `${job.job_number} approved & sent to printer` : `${job.job_number} approved`,
+        tone: 'success',
+      });
+      await refetch();
+    } catch (err) {
+      toast({ title: 'Action failed', description: (err as Error).message, tone: 'error' });
+    } finally {
+      setBusyJobId(null);
+    }
+  };
+
+  const handleQuickDispatch = async (job: PrintJob) => {
+    const printerId = job.selected_printer_id || defaultPrinter?.id;
+    if (!printerId) return;
+    setBusyJobId(job.id);
+    try {
+      const res = await apiFetch<{ printablePdfUrl?: string; mode: string }>(`/printers/dispatch/${job.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ printerId }),
+      });
+      toast({ title: `Dispatched ${job.job_number} to printer`, tone: 'success' });
+      if (res.mode === 'virtual_pdf' && res.printablePdfUrl) {
+        window.open(res.printablePdfUrl, '_blank', 'noopener');
+      }
+      await refetch();
+    } catch (err) {
+      toast({ title: 'Print failed', description: (err as Error).message, tone: 'error' });
+    } finally {
+      setBusyJobId(null);
+    }
+  };
+
+  const handleConfirmReject = async (note: string) => {
+    if (!rejectTargetJob) return;
+    setBusyJobId(rejectTargetJob.id);
+    try {
+      await apiFetch(`/jobs/${rejectTargetJob.id}/review`, {
+        method: 'POST',
+        body: JSON.stringify({ decision: 'rejected', notes: note }),
+      });
+      toast({ title: `${rejectTargetJob.job_number} rejected`, tone: 'warning' });
+      setRejectTargetJob(null);
+      await refetch();
+    } catch (err) {
+      toast({ title: 'Reject failed', description: (err as Error).message, tone: 'error' });
+    } finally {
+      setBusyJobId(null);
+    }
+  };
 
   const jobs = allJobs.filter((j) => {
     if (!search.trim()) return true;
@@ -162,14 +233,21 @@ export function AdminDashboard({
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
             <p className="text-sm text-[var(--color-text-secondary)]">
-              Every print request requires explicit admin approval before printing.
+              One-click Approve or Approve & Print for incoming customer requests.
             </p>
           </div>
-          <Link to="/admin/queue">
-            <Button>
-              <Printer className="h-4 w-4" /> Open Print Queue
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {(counts?.pending_approvals ?? 0) > 0 && statusFilter !== 'pending_review' && (
+              <Button variant="outline" onClick={() => setStatusFilter('pending_review')}>
+                <Clock className="h-4 w-4 text-[var(--color-warning)]" /> {counts?.pending_approvals} Pending Approval
+              </Button>
+            )}
+            <Link to="/admin/queue">
+              <Button>
+                <Printer className="h-4 w-4" /> Open Print Queue
+              </Button>
+            </Link>
+          </div>
         </div>
 
         {/* 4 Stat Cards */}
@@ -317,11 +395,57 @@ export function AdminDashboard({
                           <Badge tone={meta?.tone || 'neutral'}>{meta?.label || job.status}</Badge>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <Link to={`/admin/jobs/${job.id}`}>
-                            <Button size="sm" variant="secondary">
-                              <Eye className="h-3.5 w-3.5" /> Review
-                            </Button>
-                          </Link>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {canApprove && (isPendingApproval || job.status === 'changes_requested') && (
+                              <>
+                                {canDispatch && (
+                                  <Button
+                                    size="sm"
+                                    variant="success"
+                                    disabled={busyJobId === job.id}
+                                    onClick={() => void handleQuickApprove(job, true)}
+                                    title="Approve & print immediately"
+                                  >
+                                    <Printer className="h-3.5 w-3.5" /> Approve & Print
+                                  </Button>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busyJobId === job.id}
+                                  onClick={() => void handleQuickApprove(job, false)}
+                                  title="Approve only and send to Print Queue"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--color-success)]" /> Approve
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busyJobId === job.id}
+                                  onClick={() => setRejectTargetJob(job)}
+                                  title="Quick reject with reason"
+                                  className="text-[var(--color-error)] hover:bg-[var(--color-error-soft)]"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                </Button>
+                              </>
+                            )}
+                            {job.status === 'approved' && canDispatch && (
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                disabled={busyJobId === job.id}
+                                onClick={() => void handleQuickDispatch(job)}
+                              >
+                                <Printer className="h-3.5 w-3.5" /> Print Now
+                              </Button>
+                            )}
+                            <Link to={`/admin/jobs/${job.id}`}>
+                              <Button size="sm" variant="secondary">
+                                <Eye className="h-3.5 w-3.5" /> Review
+                              </Button>
+                            </Link>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -419,6 +543,15 @@ export function AdminDashboard({
           </Card>
         )}
       </div>
+
+      <QuickReviewModal
+        open={Boolean(rejectTargetJob)}
+        mode="rejected"
+        jobNumber={rejectTargetJob?.job_number || ''}
+        busy={Boolean(rejectTargetJob && busyJobId === rejectTargetJob.id)}
+        onClose={() => setRejectTargetJob(null)}
+        onConfirm={handleConfirmReject}
+      />
     </AdminLayout>
   );
 }
