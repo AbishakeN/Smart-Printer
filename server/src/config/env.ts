@@ -138,5 +138,5 @@ export const env = {
 export function assertSupabaseConfigured(): void {
   const engine = getActiveDatabaseEngine();
   const storage = getActiveStorageEngine();
-  console.log(`[SmartPrint] Database Engine: ${engine} | Storage Engine: ${storage}`);
+  console.log(`[Express Print] Database Engine: ${engine} | Storage Engine: ${storage}`);
 }

@@ -12,7 +12,7 @@ try {
 const app = createApp();
 
 app.listen(env.PORT, () => {
-  console.log(`[SmartPrint API] Listening on http://localhost:${env.PORT}`);
+  console.log(`[Express Print API] Listening on http://localhost:${env.PORT}`);
 });
 
 // Background scheduled job for 30-day document cleanup & WhatsApp retry (works offline/browser closed)

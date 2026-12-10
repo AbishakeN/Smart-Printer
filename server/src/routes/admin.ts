@@ -310,7 +310,7 @@ adminRouter.get('/subscriptions/export', requireRole('super_admin', 'admin'), as
 
     const csv = [header, ...lines].join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="smartprint-subscriptions.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="expressprint-subscriptions.csv"');
     res.send(csv);
   } catch (err) {
     next(err);

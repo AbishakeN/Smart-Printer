@@ -143,7 +143,7 @@ export function SubscriptionDashboardPage() {
 
   const handleDownloadReceipt = async (id: string, orderId: string) => {
     try {
-      await downloadAuthenticatedFile(`/subscriptions/invoice/${encodeURIComponent(id)}`, `SmartPrint-Receipt-${orderId}.pdf`);
+      await downloadAuthenticatedFile(`/subscriptions/invoice/${encodeURIComponent(id)}`, `ExpressPrint-Receipt-${orderId}.pdf`);
     } catch (err) {
       toast({ title: 'Receipt download failed', description: (err as Error).message, tone: 'error' });
     }
@@ -163,7 +163,7 @@ export function SubscriptionDashboardPage() {
               <Printer className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-semibold">SmartPrint QR</p>
+              <p className="text-sm font-semibold">Express Print</p>
               <p className="text-xs text-[var(--color-text-secondary)]">My Subscription & Billing</p>
             </div>
           </Link>
@@ -248,7 +248,7 @@ export function SubscriptionDashboardPage() {
             <CreditCard className="mx-auto mb-3 h-10 w-10 text-[var(--color-primary)]" />
             <h2 className="text-lg font-semibold">No Active Subscription Yet</h2>
             <p className="mx-auto mt-1 max-w-md text-xs text-[var(--color-text-secondary)]">
-              Choose Monthly (₹399), Yearly (₹3,999 — Best Value), or Lifetime (₹9,999 one-time) to unlock SmartPrint Pro software features.
+              Choose Monthly (₹399), Yearly (₹3,999 — Best Value), or Lifetime (₹9,999 one-time) to unlock Express Print Pro software features.
             </p>
             <div className="mt-4">
               <Link to="/pricing">

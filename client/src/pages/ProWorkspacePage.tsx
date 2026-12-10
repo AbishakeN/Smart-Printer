@@ -34,7 +34,7 @@ export function ProWorkspacePage() {
               <Printer className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-semibold">SmartPrint Pro Studio</p>
+              <p className="text-sm font-semibold">Express Print Pro Studio</p>
               <p className="text-xs text-[var(--color-text-secondary)]">Subscriber Software Features</p>
             </div>
           </Link>

@@ -815,7 +815,7 @@ export async function generateSubscriptionInvoicePdf(params: {
 
   // Header bar
   page.drawRectangle({ x: 0, y: 760, width: 595.28, height: 82, color: rgb(0.145, 0.388, 0.922) });
-  page.drawText('SmartPrint QR - Subscription Receipt', {
+  page.drawText('Express Print - Subscription Receipt', {
     x: 44,
     y: 798,
     size: 20,
@@ -836,7 +836,7 @@ export async function generateSubscriptionInvoicePdf(params: {
     ['Cashfree Payment ID', tx.cashfree_payment_id || 'Pending / N/A'],
     ['Payment Status', tx.payment_status.toUpperCase()],
     ['Payment Method', tx.payment_method ? tx.payment_method.toUpperCase() : 'Cashfree Checkout'],
-    ['Customer Name', profile?.name || 'SmartPrint Subscriber'],
+    ['Customer Name', profile?.name || 'Express Print Subscriber'],
     ['Customer Email', profile?.email || '-'],
     ['Subscription Plan', tx.plan_name],
     ['Billing Action', tx.action_type.toUpperCase()],
@@ -877,14 +877,14 @@ export async function generateSubscriptionInvoicePdf(params: {
   }
 
   page.drawText(
-    'Note: Subscription covers SmartPrint software features only. Physical printing, paper, ink, and delivery charges remain separate.',
+    'Note: Subscription covers Express Print software features only. Physical printing, paper, ink, and delivery charges remain separate.',
     { x: 44, y: Math.max(80, y - 30), size: 9, font: fontReg, color: rgb(0.39, 0.45, 0.54) }
   );
 
   const bytes = await doc.save();
   return {
     pdfBuffer: Buffer.from(bytes),
-    filename: `SmartPrint-Receipt-${tx.cashfree_order_id}.pdf`,
+    filename: `ExpressPrint-Receipt-${tx.cashfree_order_id}.pdf`,
   };
 }
 

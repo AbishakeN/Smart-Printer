@@ -53,7 +53,7 @@ export function ShopDisplayKiosk() {
           </div>
           <div>
             <p className="text-base font-semibold tracking-tight">
-              {shop?.name || 'SmartPrint QR Hub'}
+              {shop?.name || 'Express Print Hub'}
             </p>
             <p className="text-xs text-[var(--color-text-secondary)]">QR Self-Service Printing Station</p>
           </div>

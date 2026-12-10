@@ -40,7 +40,7 @@ export function CustomerLayout({
             )}
             <div>
               <p className="text-sm font-semibold leading-tight text-[var(--color-text-primary)]">
-                {shopName || 'SmartPrint QR'}
+                {shopName || 'Express Print'}
               </p>
               <p className="text-xs text-[var(--color-text-secondary)]">Easy Mobile Printing</p>
             </div>

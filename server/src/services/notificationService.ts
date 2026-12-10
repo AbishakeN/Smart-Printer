@@ -38,7 +38,7 @@ export async function createNotification(params: {
       await mailer.sendMail({
         from: env.SMTP_FROM,
         to: params.emailTo,
-        subject: `[SmartPrint] ${params.title}`,
+        subject: `[Express Print] ${params.title}`,
         text: params.message,
       });
     } catch (err) {

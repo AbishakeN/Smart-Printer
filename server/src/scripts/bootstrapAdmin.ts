@@ -12,7 +12,7 @@ async function bootstrap() {
   const email = process.env.ADMIN_EMAIL || 'superadmin@yourdomain.com';
   const password = process.env.ADMIN_PASSWORD || 'ChangeMeStrongPassword123!';
   const name = process.env.ADMIN_NAME || 'Shop Super Admin';
-  const shopName = process.env.DEFAULT_SHOP_NAME || 'Zeony Smart Print Hub';
+  const shopName = process.env.DEFAULT_SHOP_NAME || 'Express Print Hub';
   const shopSlug = process.env.DEFAULT_SHOP_SLUG || 'zeony-main';
   const appBaseUrl = (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
 

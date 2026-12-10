@@ -102,7 +102,7 @@ export function AdminLayout({
             <Printer className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-semibold leading-tight">SmartPrint</p>
+            <p className="text-sm font-semibold leading-tight">Express Print</p>
             <p className="text-xs capitalize text-[var(--color-text-secondary)]">
               {user?.role.replace('_', ' ') ?? 'Operator'}
             </p>
@@ -183,7 +183,7 @@ export function AdminLayout({
           />
           <div className="relative z-10 flex w-72 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
-              <span className="text-base font-semibold">SmartPrint Menu</span>
+              <span className="text-base font-semibold">Express Print Menu</span>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}

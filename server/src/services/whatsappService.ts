@@ -47,20 +47,20 @@ export function renderRetentionWhatsAppMessage(vars: {
   return [
     `Hello ${vars.userName},`,
     '',
-    `Your document "${vars.documentName}" has been successfully uploaded to Smart Printer.`,
+    `Your document "${vars.documentName}" has been successfully uploaded to Express Print.`,
     '',
     'Good news! You can reprint this document within 30 days without uploading it again.',
     '',
-    'Simply log in to your Smart Printer account and select your previously uploaded document to request another print.',
+    'Simply log in to your Express Print account and select your previously uploaded document to request another print.',
     '',
     'Please note:',
     `- Uploaded on: ${vars.uploadDate}`,
     `- Automatically deletes on: ${vars.expiryDate} (30 days from original upload date)`,
     '- Reprinting is available only while your document is retained and subject to the existing printing and approval process.',
     '',
-    `Smart Printer Portal: ${vars.appUrl}`,
+    `Express Print Portal: ${vars.appUrl}`,
     '',
-    'Thank you for using Smart Printer!',
+    'Thank you for using Express Print!',
   ].join('\n');
 }
 

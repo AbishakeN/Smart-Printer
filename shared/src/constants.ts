@@ -271,7 +271,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
     id: 'monthly',
     name: 'Monthly Plan',
-    description: 'Full access to subscription-protected SmartPrint software features billed monthly.',
+    description: 'Full access to subscription-protected Express Print software features billed monthly.',
     price_inr: 399,
     currency: 'INR',
     billing_period: 'monthly',
@@ -292,7 +292,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
     id: 'yearly',
     name: 'Yearly Plan',
-    description: 'Full year of SmartPrint software features with 2+ months of savings compared to monthly.',
+    description: 'Full year of Express Print software features with 2+ months of savings compared to monthly.',
     price_inr: 3999,
     currency: 'INR',
     billing_period: 'yearly',
@@ -313,7 +313,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   {
     id: 'lifetime',
     name: 'Lifetime Plan',
-    description: 'Pay once for permanent access to SmartPrint subscription-protected software features.',
+    description: 'Pay once for permanent access to Express Print subscription-protected software features.',
     price_inr: 9999,
     currency: 'INR',
     billing_period: 'lifetime',

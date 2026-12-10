@@ -73,7 +73,7 @@ export function AccountLoginPage() {
             <Printer className="h-6 w-6" />
           </div>
           <CardTitle className="text-2xl font-semibold">
-            {mode === 'signup' ? 'Create SmartPrint Account' : 'Sign In to SmartPrint'}
+            {mode === 'signup' ? 'Create Express Print Account' : 'Sign In to Express Print'}
           </CardTitle>
           <p className="text-sm text-[var(--color-text-secondary)]">
             Manage your subscription plans, receipts, and Pro Studio features

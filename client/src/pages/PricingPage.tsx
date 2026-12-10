@@ -176,7 +176,7 @@ export function PricingPage() {
               <Printer className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-semibold">SmartPrint QR</p>
+              <p className="text-sm font-semibold">Express Print</p>
               <p className="text-xs text-[var(--color-text-secondary)]">Software Subscription Plans</p>
             </div>
           </Link>
@@ -236,7 +236,7 @@ export function PricingPage() {
             Simple, Transparent Software Plans
           </h1>
           <p className="text-sm leading-relaxed text-[var(--color-text-secondary)] sm:text-base">
-            Unlock SmartPrint Pro Studio, saved document presets, priority pass, and verified PDF invoices.
+            Unlock Express Print Pro Studio, saved document presets, priority pass, and verified PDF invoices.
             Walk-in QR scanning stays free — physical paper, ink, and delivery remain separate from software plans.
           </p>
         </motion.div>

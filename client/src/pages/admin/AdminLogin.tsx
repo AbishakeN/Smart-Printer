@@ -49,7 +49,7 @@ export function AdminLogin() {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[12px] bg-[var(--color-primary)] text-white shadow-sm">
             <Printer className="h-6 w-6" />
           </div>
-          <CardTitle className="text-2xl font-semibold">SmartPrint Sign In</CardTitle>
+          <CardTitle className="text-2xl font-semibold">Express Print Sign In</CardTitle>
           <p className="text-sm text-[var(--color-text-secondary)]">
             Authorized shop admins & staff only
           </p>

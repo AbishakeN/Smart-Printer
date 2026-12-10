@@ -120,7 +120,7 @@ export function AdminRetentionPage() {
     setWaNumber(doc.user_whatsapp_number || '');
     setWaMessageType('retention_template');
     setWaCustomMsg(
-      `Hello ${doc.user_name || 'Customer'},\n\nYour document "${doc.original_filename}" has been uploaded to Smart Printer (Uploaded: ${uploadStr}, Expiry: ${expiryStr}). You can reprint it within 30 days without uploading again.\n\nThank you for using Smart Printer!`
+      `Hello ${doc.user_name || 'Customer'},\n\nYour document "${doc.original_filename}" has been uploaded to Express Print (Uploaded: ${uploadStr}, Expiry: ${expiryStr}). You can reprint it within 30 days without uploading again.\n\nThank you for using Express Print!`
     );
   };
 
@@ -129,7 +129,7 @@ export function AdminRetentionPage() {
     setWaRecipient('Customer');
     setWaNumber('');
     setWaMessageType('custom_text');
-    setWaCustomMsg('Hello, your Smart Printer document is ready. You can reprint retained files within 30 days.');
+    setWaCustomMsg('Hello, your Express Print document is ready. You can reprint retained files within 30 days.');
   };
 
   const handleManualSend = async (e: React.FormEvent) => {

@@ -1,6 +1,6 @@
-# Smart QR Printing & Document Management System
+# Express Print — QR Printing & Document Management System
 
-A complete, production-ready, mobile-first **QR-based Smart Printing Web Application** for Xerox shops, print centers, cyber cafes, and educational institutions.
+A complete, production-ready, mobile-first **Express Print QR Web Application** for Xerox shops, print centers, cyber cafes, and educational institutions.
 
 > **Core Security Guarantee:** No document can ever be printed by a customer or unauthorized user. Every uploaded job transitions to `pending_review` and requires explicit **Admin/Super Admin approval** (creating an immutable `print_approvals` record locked to `current_version` and enforced by API authorization and a PostgreSQL trigger) before entering `print_queue`. There is **no payment, billing, checkout, or wallet system**.
 

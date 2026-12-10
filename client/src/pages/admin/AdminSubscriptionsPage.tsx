@@ -60,7 +60,7 @@ export function AdminSubscriptionsPage() {
       if (search.trim()) qs.set('search', search.trim());
       if (statusFilter !== 'all') qs.set('status', statusFilter);
       if (planFilter !== 'all') qs.set('planId', planFilter);
-      await downloadAuthenticatedFile(`/admin/subscriptions/export?${qs.toString()}`, 'smartprint-subscriptions.csv');
+      await downloadAuthenticatedFile(`/admin/subscriptions/export?${qs.toString()}`, 'expressprint-subscriptions.csv');
     } catch (err) {
       toast({ title: 'Export failed', description: (err as Error).message, tone: 'error' });
     }

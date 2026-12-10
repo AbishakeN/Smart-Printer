@@ -44,7 +44,7 @@ export function ReportsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `smartprint-report.csv`;
+    a.download = `expressprint-report.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

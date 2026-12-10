@@ -87,7 +87,7 @@ export async function createCashfreeOrder(
     order_currency: input.currency,
     customer_details: {
       customer_id: input.customerId,
-      customer_name: input.customerName.slice(0, 90) || 'SmartPrint User',
+      customer_name: input.customerName.slice(0, 90) || 'Express Print User',
       customer_email: input.customerEmail,
       customer_phone: input.customerPhone,
     },
@@ -95,7 +95,7 @@ export async function createCashfreeOrder(
       return_url: input.returnUrl,
       ...(input.notifyUrl ? { notify_url: input.notifyUrl } : {}),
     },
-    order_note: input.orderNote ?? 'SmartPrint Subscription Plan',
+    order_note: input.orderNote ?? 'Express Print Subscription Plan',
   };
 
   const res = await fetch(`${getCashfreeBaseUrl()}/orders`, {
