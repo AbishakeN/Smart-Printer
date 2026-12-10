@@ -53,7 +53,7 @@ export function ShopDisplayKiosk() {
           </div>
           <div>
             <p className="text-base font-semibold tracking-tight">
-              {shop?.name || 'Express Print Hub'}
+              {shop?.name && shop.name !== 'Express Print' ? `Express Print · ${shop.name}` : 'Express Print'}
             </p>
             <p className="text-xs text-[var(--color-text-secondary)]">QR Self-Service Printing Station</p>
           </div>
