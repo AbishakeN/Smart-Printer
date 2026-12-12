@@ -42,7 +42,7 @@ export async function submitAdminApproval(params: {
     }
   );
 
-  if (dispatchRes.mode === 'virtual_pdf' && dispatchRes.printablePdfUrl) {
+  if (dispatchRes.mode !== 'local_agent' && dispatchRes.printablePdfUrl) {
     window.open(dispatchRes.printablePdfUrl, '_blank', 'noopener');
   }
 

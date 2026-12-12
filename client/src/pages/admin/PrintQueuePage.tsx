@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Printer, CheckCircle2, XCircle, ExternalLink, Search, Inbox } from 'lucide-react';
+import { Printer, CheckCircle2, XCircle, ExternalLink, Search, Inbox, ArrowRight } from 'lucide-react';
 import type { PrintJob, Printer as PrinterType } from '@smartprint/shared';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { Button } from '@/components/ui/Button';
@@ -34,6 +35,9 @@ const PAGE_SIZE = 10;
 export function PrintQueuePage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const approvedJobId = searchParams.get('approved');
+  const dispatchedJobId = searchParams.get('dispatched');
   const shopId = user?.shopId || '';
   const [selectedPrinterByJob, setSelectedPrinterByJob] = useState<Record<string, string>>({});
   const [search, setSearch] = useState('');
@@ -78,9 +82,10 @@ export function PrintQueuePage() {
         }
       );
       toast({ title: `Sent ${job.job_number} to printer`, tone: 'success' });
-      if (res.mode === 'virtual_pdf' && res.printablePdfUrl) {
+      if (res.mode !== 'local_agent' && res.printablePdfUrl) {
         window.open(res.printablePdfUrl, '_blank', 'noopener');
       }
+      setSearchParams({ dispatched: job.id }, { replace: true });
       refetchJobs();
       refetchQueue();
     } catch (err) {
@@ -119,60 +124,116 @@ export function PrintQueuePage() {
   return (
     <AdminLayout pageTitle="Print Queue">
       <div className="grid grid-cols-12 gap-6">
-        <div className="col-span-12">
-          <h1 className="text-2xl font-semibold tracking-tight">Approved Print Queue</h1>
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            Only admin-approved jobs appear here. Dispatch via Local Print Agent or Browser Print Dialog.
-          </p>
+        <div className="col-span-12 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Approved Print Queue</h1>
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              First-in, first-out printing line — #1 is next. Completed jobs automatically move below active tasks.
+            </p>
+          </div>
+          <Link to="/admin/printers">
+            <Button variant="outline" size="sm">
+              <Printer className="h-4 w-4" /> Bluetooth / Wi-Fi / USB Printers
+            </Button>
+          </Link>
         </div>
+
+        {(approvedJobId || dispatchedJobId) && (
+          <Card className="col-span-12 border-2 border-[var(--color-primary)] bg-[var(--color-primary-soft)]/50">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <div className="space-y-0.5">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--color-primary)]">
+                  <ArrowRight className="h-4 w-4" />
+                  {approvedJobId
+                    ? 'Next Step: Select Printer (Bluetooth / Wi-Fi / USB) & Click Print Now'
+                    : 'Next Step: Confirm Print Completed or Failed Below'}
+                </p>
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  {approvedJobId
+                    ? 'Your approved job is highlighted below in Ready to Print.'
+                    : 'Once confirmed Completed, this job moves down and the next customer moves to #1.'}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSearchParams({}, { replace: true })}
+              >
+                Dismiss
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Ready to Print */}
         <Card className="col-span-12">
           <CardHeader>
             <CardTitle>Ready to Print ({approvedData?.jobs.length ?? 0})</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="grid gap-3 md:grid-cols-2">
             {(approvedData?.jobs ?? []).length === 0 ? (
-              <div className="flex flex-col items-center py-6 text-center text-xs text-[var(--color-text-secondary)]">
+              <div className="col-span-full flex flex-col items-center py-6 text-center text-xs text-[var(--color-text-secondary)]">
                 <Inbox className="mb-2 h-6 w-6 opacity-60" />
                 No approved jobs waiting to be dispatched.
               </div>
             ) : (
-              approvedData!.jobs.map((job) => (
-                <div
-                  key={job.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4"
-                >
-                  <div>
-                    <p className="font-mono text-sm font-semibold">
-                      {job.job_number} · <span className="font-sans">{job.file_name}</span>
-                    </p>
-                    <p className="text-xs text-[var(--color-text-secondary)]">
-                      {job.paper_size} · {job.sheet_count} sheet(s) × {job.copies} copy/copies ·{' '}
-                      {job.colour_mode.toUpperCase()}
-                    </p>
-                  </div>
+              approvedData!.jobs.map((job, idx) => {
+                const isNextHighlight = job.id === approvedJobId || idx === 0;
+                return (
+                  <div
+                    key={job.id}
+                    className={`flex flex-col justify-between gap-3 rounded-[14px] border p-4 shadow-sm ${
+                      job.id === approvedJobId
+                        ? 'border-2 border-[var(--color-primary)] bg-[var(--color-primary-soft)]/35'
+                        : isNextHighlight
+                        ? 'border-[var(--color-primary)]/50 bg-[var(--color-bg)]'
+                        : 'border-[var(--color-border)] bg-[var(--color-bg)]'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                              idx === 0
+                                ? 'bg-[var(--color-primary)] text-white'
+                                : 'bg-[var(--color-surface-subtle)] text-[var(--color-text-primary)]'
+                            }`}
+                          >
+                            #{idx + 1} {idx === 0 ? 'FIRST' : 'IN LINE'}
+                          </span>
+                          <p className="font-mono text-sm font-semibold">{job.job_number}</p>
+                        </div>
+                        {job.id === approvedJobId && <Badge tone="info">Just Approved</Badge>}
+                      </div>
+                      <p className="truncate text-sm font-semibold">{job.file_name}</p>
+                      <p className="text-xs text-[var(--color-text-secondary)]">
+                        {job.customer_name || 'QR Guest'} · {job.paper_size} · {job.sheet_count} sheet(s) × {job.copies} ·{' '}
+                        {job.colour_mode.toUpperCase()}
+                      </p>
+                    </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Select
-                      className="w-56"
-                      value={selectedPrinterByJob[job.id] || job.selected_printer_id || defaultPrinter?.id || ''}
-                      onChange={(e) =>
-                        setSelectedPrinterByJob((m) => ({ ...m, [job.id]: e.target.value }))
-                      }
-                    >
-                      {printers.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.connection_type})
-                        </option>
-                      ))}
-                    </Select>
-                    <Button onClick={() => handleDispatch(job)}>
-                      <Printer className="h-4 w-4" /> Print Now
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)]/70 pt-3">
+                      <Select
+                        className="min-w-[180px] flex-1"
+                        value={selectedPrinterByJob[job.id] || job.selected_printer_id || defaultPrinter?.id || ''}
+                        onChange={(e) =>
+                          setSelectedPrinterByJob((m) => ({ ...m, [job.id]: e.target.value }))
+                        }
+                      >
+                        {printers.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.connection_type.toUpperCase()})
+                          </option>
+                        ))}
+                      </Select>
+                      <Button variant="success" onClick={() => handleDispatch(job)}>
+                        <Printer className="h-4 w-4" /> Print Now
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </CardContent>
         </Card>
@@ -230,7 +291,13 @@ export function PrintQueuePage() {
                 return (
                   <div
                     key={q.id}
-                    className="flex flex-col justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 shadow-sm transition hover:border-[var(--color-primary)]/40 hover:shadow-md"
+                    className={`flex flex-col justify-between gap-3 rounded-[14px] border p-4 shadow-sm transition hover:shadow-md ${
+                      q.job_id === dispatchedJobId
+                        ? 'border-2 border-[var(--color-primary)] bg-[var(--color-primary-soft)]/30'
+                        : q.queue_status === 'completed'
+                        ? 'border-[var(--color-border)] bg-[var(--color-surface-subtle)]/40 opacity-85'
+                        : 'border-[var(--color-border)] bg-[var(--color-bg)] hover:border-[var(--color-primary)]/40'
+                    }`}
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2">

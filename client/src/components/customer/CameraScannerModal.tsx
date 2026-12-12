@@ -49,6 +49,7 @@ export function CameraScannerModal({
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const prevCornersRef = useRef<DocumentCorners | null>(null);
   const stableTicksRef = useRef(0);
+  const autoSnappedRef = useRef(false);
 
   const [stage, setStage] = useState<'camera' | 'review'>('camera');
   const [captureMode, setCaptureMode] = useState<CaptureMode>('auto');
@@ -91,6 +92,7 @@ export function CameraScannerModal({
       setLiveCorners(null);
       setStabilityCount(0);
       stableTicksRef.current = 0;
+      autoSnappedRef.current = false;
       prevCornersRef.current = null;
       return;
     }
@@ -112,6 +114,7 @@ export function CameraScannerModal({
     setLiveCorners(null);
     setStabilityCount(0);
     stableTicksRef.current = 0;
+    autoSnappedRef.current = false;
     prevCornersRef.current = null;
 
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -132,6 +135,7 @@ export function CameraScannerModal({
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
         }
       })
       .catch(() => {
@@ -208,10 +212,10 @@ export function CameraScannerModal({
       const res = detectDocumentCorners(c);
       setLiveConfidence(res.confidence);
 
-      if (res.detected && res.confidence >= 0.55) {
+      if (res.detected && res.confidence >= 0.45) {
         setLiveCorners(res.corners);
-        if (captureMode === 'auto') {
-          if (prevCornersRef.current && areCornersStable(prevCornersRef.current, res.corners, 0.045)) {
+        if (captureMode === 'auto' && !autoSnappedRef.current) {
+          if (prevCornersRef.current && areCornersStable(prevCornersRef.current, res.corners, 0.06)) {
             stableTicksRef.current += 1;
           } else {
             stableTicksRef.current = 1;
@@ -220,6 +224,7 @@ export function CameraScannerModal({
           setStabilityCount(stableTicksRef.current);
 
           if (stableTicksRef.current >= 3) {
+            autoSnappedRef.current = true;
             stableTicksRef.current = 0;
             snapPhoto();
           }
@@ -230,7 +235,7 @@ export function CameraScannerModal({
         stableTicksRef.current = 0;
         setStabilityCount(0);
       }
-    }, 300);
+    }, 280);
 
     return () => window.clearInterval(timer);
   }, [open, stage, cameraError, captureMode, snapPhoto]);
@@ -525,7 +530,7 @@ export function CameraScannerModal({
                 </div>
               </div>
 
-              <div className="flex min-h-[280px] items-center justify-center rounded-[14px] border border-slate-800 bg-slate-950 p-3">
+              <div className="flex max-h-[54vh] min-h-[280px] items-center justify-center overflow-auto overscroll-contain rounded-[14px] border border-slate-800 bg-slate-950 p-3">
                 {cutMode === 'manual' && capturedUrl && editSettings.corners ? (
                   <div className="space-y-2 text-center">
                     <PerspectiveCornerTool

@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { Router } from 'express';
 import { z } from 'zod';
 import { printerSchema } from '@smartprint/shared';
@@ -8,7 +10,103 @@ import { recordAuditLog } from '../services/auditService.js';
 import { createNotification } from '../services/notificationService.js';
 import { createSignedAccessUrl } from '../services/storageService.js';
 
+const execFileAsync = promisify(execFile);
+
 export const printersRouter = Router();
+
+// Probe real locally connected USB / Wi-Fi / Bluetooth OS printers
+printersRouter.post('/:shopId/probe', requireRole('super_admin', 'admin'), async (req, res, next) => {
+  try {
+    const shopId = String(req.params.shopId);
+    if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
+
+    const detected: Array<{
+      name: string;
+      driverName: string;
+      portName: string;
+      connectionType: 'usb' | 'wifi' | 'bluetooth';
+      status: string;
+    }> = [];
+    let osProbeSupported = false;
+
+    const classifyPort = (port: string, name: string): 'usb' | 'wifi' | 'bluetooth' => {
+      const p = `${port} ${name}`.toLowerCase();
+      if (p.includes('bth') || p.includes('bluetooth')) return 'bluetooth';
+      if (p.includes('usb')) return 'usb';
+      if (
+        p.includes('wsd') ||
+        p.includes('ip_') ||
+        p.includes('tcp') ||
+        p.includes('http') ||
+        p.includes('ipp') ||
+        p.includes('wi-fi') ||
+        p.includes('wifi') ||
+        /\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/.test(p)
+      ) {
+        return 'wifi';
+      }
+      return 'usb';
+    };
+
+    if (process.platform === 'win32') {
+      try {
+        const { stdout } = await execFileAsync(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-Command',
+            'Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus | ConvertTo-Json -Compress',
+          ],
+          { timeout: 3000 }
+        );
+        osProbeSupported = true;
+        const parsed = JSON.parse(stdout.trim() || '[]');
+        const list = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+        for (const item of list) {
+          const printerName = String(item.Name || '');
+          if (!printerName || /microsoft print to pdf|onenote|xps|fax/i.test(printerName)) continue;
+          const portName = String(item.PortName || '');
+          detected.push({
+            name: printerName,
+            driverName: String(item.DriverName || 'Printer Driver'),
+            portName,
+            connectionType: classifyPort(portName, printerName),
+            status: String(item.PrinterStatus || 'Normal'),
+          });
+        }
+      } catch {
+        osProbeSupported = false;
+      }
+    } else {
+      try {
+        const { stdout } = await execFileAsync('lpstat', ['-p'], { timeout: 2500 });
+        osProbeSupported = true;
+        for (const line of stdout.split('\n')) {
+          const m = line.match(/^printer\s+(\S+)\s+(.*)$/i);
+          if (m) {
+            detected.push({
+              name: m[1],
+              driverName: 'CUPS Printer',
+              portName: 'system',
+              connectionType: classifyPort(m[2], m[1]),
+              status: m[2].includes('idle') ? 'Normal' : m[2].trim(),
+            });
+          }
+        }
+      } catch {
+        osProbeSupported = false;
+      }
+    }
+
+    res.json({
+      osProbeSupported,
+      platform: process.platform,
+      detected,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // List printers for a shop
 printersRouter.get('/:shopId', requireRole('super_admin', 'admin', 'staff'), async (req, res, next) => {
@@ -285,14 +383,26 @@ printersRouter.get('/:shopId/queue', requireRole('super_admin', 'admin', 'staff'
     if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
     const supabase = getSupabaseAdmin();
 
-    const { data: queue } = await supabase
+    const { data: queueRaw } = await supabase
       .from('print_queue')
       .select('*, print_jobs!inner(*), printers(*)')
       .eq('print_jobs.shop_id', shopId)
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: true })
       .limit(100);
 
-    res.json({ queue: queue ?? [] });
+    const queue = [...(queueRaw ?? [])].sort((a, b) => {
+      const aActive = a.queue_status === 'queued' || a.queue_status === 'printing';
+      const bActive = b.queue_status === 'queued' || b.queue_status === 'printing';
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      const aTime = new Date(a.created_at).getTime();
+      const bTime = new Date(b.created_at).getTime();
+      if (aActive) return aTime - bTime; // Active FIFO (oldest first at top)
+      const aDone = new Date(a.completed_at || a.created_at).getTime();
+      const bDone = new Date(b.completed_at || b.created_at).getTime();
+      return bDone - aDone; // Completed moves below
+    });
+
+    res.json({ queue });
   } catch (err) {
     next(err);
   }

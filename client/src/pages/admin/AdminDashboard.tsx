@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   FileCheck,
@@ -56,6 +56,7 @@ export function AdminDashboard({
 }) {
   const { user } = useAuth();
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const shopId = user?.shopId || '';
   useRealtimeJob(undefined, shopId);
@@ -126,7 +127,8 @@ export function AdminDashboard({
 
   const handleQuickApprove = async (job: PrintJob, andPrint: boolean) => {
     if (andPrint && !defaultPrinter) {
-      toast({ title: 'No printer configured yet', tone: 'warning' });
+      toast({ title: 'No printer connected yet', description: 'Connect Bluetooth, Wi-Fi, or USB printer first.', tone: 'warning' });
+      navigate('/admin/printers');
       return;
     }
     setBusyJobId(job.id);
@@ -134,10 +136,12 @@ export function AdminDashboard({
       const targetPrinterId = andPrint ? job.selected_printer_id || defaultPrinter?.id : undefined;
       await submitAdminApproval({ jobId: job.id, printerId: targetPrinterId });
       toast({
-        title: andPrint ? `${job.job_number} approved & sent to printer` : `${job.job_number} approved`,
+        title: andPrint
+          ? `${job.job_number} approved & sent to printer!`
+          : `${job.job_number} approved — proceed to Print Step`,
         tone: 'success',
       });
-      await refetch();
+      navigate(andPrint ? `/admin/queue?dispatched=${job.id}` : `/admin/queue?approved=${job.id}`);
     } catch (err) {
       toast({ title: 'Action failed', description: (err as Error).message, tone: 'error' });
     } finally {
@@ -147,7 +151,10 @@ export function AdminDashboard({
 
   const handleQuickDispatch = async (job: PrintJob) => {
     const printerId = job.selected_printer_id || defaultPrinter?.id;
-    if (!printerId) return;
+    if (!printerId) {
+      navigate(`/admin/queue?approved=${job.id}`);
+      return;
+    }
     setBusyJobId(job.id);
     try {
       const res = await apiFetch<{ printablePdfUrl?: string; mode: string }>(`/printers/dispatch/${job.id}`, {
@@ -155,10 +162,10 @@ export function AdminDashboard({
         body: JSON.stringify({ printerId }),
       });
       toast({ title: `Dispatched ${job.job_number} to printer`, tone: 'success' });
-      if (res.mode === 'virtual_pdf' && res.printablePdfUrl) {
+      if (res.mode !== 'local_agent' && res.printablePdfUrl) {
         window.open(res.printablePdfUrl, '_blank', 'noopener');
       }
-      await refetch();
+      navigate(`/admin/queue?dispatched=${job.id}`);
     } catch (err) {
       toast({ title: 'Print failed', description: (err as Error).message, tone: 'error' });
     } finally {
@@ -360,30 +367,51 @@ export function AdminDashboard({
             </div>
           ) : (
             <div className="grid max-h-[620px] gap-3 overflow-y-auto p-4 sm:grid-cols-2">
-              {jobs.map((job) => {
-                const meta = JOB_STATUS_META[job.status];
-                const isPendingApproval = job.status === 'pending_review' || job.status === 'admin_reviewing';
-                return (
-                  <div
-                    key={job.id}
-                    className={`flex flex-col justify-between gap-3 rounded-[14px] border p-4 shadow-sm transition-all duration-150 hover:shadow-md ${
-                      isPendingApproval
-                        ? 'border-[var(--color-warning)]/50 bg-[var(--color-warning-soft)]/35'
-                        : 'border-[var(--color-border)] bg-[var(--color-bg)] hover:border-[var(--color-primary)]/40'
-                    }`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-mono text-xs font-bold text-[var(--color-primary)]">
-                            {job.job_number}
-                          </p>
-                          <p className="text-[11px] text-[var(--color-text-secondary)]">
-                            {formatDateTime(job.created_at)}
-                          </p>
+              {(() => {
+                let queuePos = 0;
+                return jobs.map((job) => {
+                  const meta = JOB_STATUS_META[job.status];
+                  const isPendingApproval = job.status === 'pending_review' || job.status === 'admin_reviewing';
+                  const isFinished = ['printed', 'completed', 'rejected', 'failed', 'cancelled'].includes(job.status);
+                  const lineNumber = !isFinished ? ++queuePos : null;
+                  return (
+                    <div
+                      key={job.id}
+                      className={`flex flex-col justify-between gap-3 rounded-[14px] border p-4 shadow-sm transition-all duration-150 hover:shadow-md ${
+                        lineNumber === 1
+                          ? 'border-2 border-[var(--color-primary)] bg-[var(--color-primary-soft)]/30'
+                          : isPendingApproval
+                          ? 'border-[var(--color-warning)]/50 bg-[var(--color-warning-soft)]/35'
+                          : isFinished
+                          ? 'border-[var(--color-border)] bg-[var(--color-surface-subtle)]/40 opacity-85'
+                          : 'border-[var(--color-border)] bg-[var(--color-bg)] hover:border-[var(--color-primary)]/40'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              {lineNumber !== null && (
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                    lineNumber === 1
+                                      ? 'bg-[var(--color-primary)] text-white'
+                                      : 'bg-[var(--color-surface-subtle)] text-[var(--color-text-primary)]'
+                                  }`}
+                                >
+                                  #{lineNumber} {lineNumber === 1 ? 'NEXT' : 'IN LINE'}
+                                </span>
+                              )}
+                              <p className="font-mono text-xs font-bold text-[var(--color-primary)]">
+                                {job.job_number}
+                              </p>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-[var(--color-text-secondary)]">
+                              {formatDateTime(job.created_at)}
+                            </p>
+                          </div>
+                          <Badge tone={meta?.tone || 'neutral'}>{meta?.label || job.status}</Badge>
                         </div>
-                        <Badge tone={meta?.tone || 'neutral'}>{meta?.label || job.status}</Badge>
-                      </div>
 
                       <div>
                         <p className="truncate text-sm font-semibold text-[var(--color-text-primary)]">
@@ -467,7 +495,8 @@ export function AdminDashboard({
                     </div>
                   </div>
                 );
-              })}
+                });
+              })()}
             </div>
           )}
         </Card>

@@ -454,5 +454,49 @@ describe('30-Day Document Retention, Reprint Workflow & WhatsApp Cloud API', () 
       });
     expect(wifiRes.status).toBe(201);
     expect(wifiRes.body.printer.connection_type).toBe('wifi');
+
+    const probeRes = await request(app)
+      .post(`/api/printers/${shopId}/probe`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({});
+    expect(probeRes.status).toBe(200);
+    expect(Array.isArray(probeRes.body.detected)).toBe(true);
+  });
+
+  it('orders active print jobs FIFO (oldest first) and moves completed jobs down below', async () => {
+    const firstRes = await request(app)
+      .post('/api/jobs')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({ shopId, serviceType: 'document_printing', customerName: 'Line Person 1' });
+    expect(firstRes.status).toBe(201);
+    const firstId = firstRes.body.job.id as string;
+
+    await new Promise((r) => setTimeout(r, 15));
+
+    const secondRes = await request(app)
+      .post('/api/jobs')
+      .set('Authorization', `Bearer ${user2Token}`)
+      .send({ shopId, serviceType: 'document_printing', customerName: 'Line Person 2' });
+    expect(secondRes.status).toBe(201);
+    const secondId = secondRes.body.job.id as string;
+
+    // Before completion: Person 1 appears before Person 2
+    const listBefore = await request(app)
+      .get(`/api/jobs?shopId=${shopId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listBefore.status).toBe(200);
+    const idsBefore = (listBefore.body.jobs as Array<{ id: string }>).map((j) => j.id);
+    expect(idsBefore.indexOf(firstId)).toBeLessThan(idsBefore.indexOf(secondId));
+
+    // Mark Person 1 completed -> Person 2 moves ahead of Person 1
+    const supabase = getSupabaseAdmin();
+    await supabase.from('print_jobs').update({ status: 'completed' }).eq('id', firstId);
+
+    const listAfter = await request(app)
+      .get(`/api/jobs?shopId=${shopId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listAfter.status).toBe(200);
+    const idsAfter = (listAfter.body.jobs as Array<{ id: string }>).map((j) => j.id);
+    expect(idsAfter.indexOf(secondId)).toBeLessThan(idsAfter.indexOf(firstId));
   });
 });

@@ -171,7 +171,7 @@ export function JobReviewDetail() {
         notes: notes.trim() || undefined,
       });
       toast({ title: 'Approved & dispatched to printer!', tone: 'success' });
-      navigate('/admin/queue');
+      navigate(`/admin/queue?dispatched=${job.id}`);
     } catch (err) {
       toast({ title: 'Approve & Print failed', description: (err as Error).message, tone: 'error' });
     } finally {
@@ -200,6 +200,10 @@ export function JobReviewDetail() {
         tone: decision === 'approved' ? 'success' : 'warning',
       });
       setReviewModalMode(null);
+      if (decision === 'approved') {
+        navigate(`/admin/queue?approved=${job.id}`);
+        return;
+      }
       await refetch();
     } catch (err) {
       toast({ title: 'Review action failed', description: (err as Error).message, tone: 'error' });
@@ -231,10 +235,10 @@ export function JobReviewDetail() {
         }
       );
       toast({ title: 'Print job dispatched!', tone: 'success' });
-      if (res.mode === 'virtual_pdf' && res.printablePdfUrl) {
+      if (res.mode !== 'local_agent' && res.printablePdfUrl) {
         window.open(res.printablePdfUrl, '_blank', 'noopener');
       }
-      navigate('/admin/queue');
+      navigate(`/admin/queue?dispatched=${job.id}`);
     } catch (err) {
       toast({ title: 'Print blocked', description: (err as Error).message, tone: 'error' });
     } finally {

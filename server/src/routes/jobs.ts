@@ -213,8 +213,33 @@ jobsRouter.get('/', requireRole('super_admin', 'admin', 'staff'), async (req, re
       query = query.lte('created_at', req.query.dateTo);
     }
 
-    const { data: jobs, error } = await query;
+    const { data: jobsRaw, error } = await query;
     if (error) throw new AppError(error.message, 400);
+
+    // FIFO line ordering: active/waiting jobs come first (oldest #1 at top), finished/printed jobs move down below
+    const ACTIVE_QUEUE_STATUSES = new Set([
+      'uploaded',
+      'processing',
+      'pending_review',
+      'admin_reviewing',
+      'changes_requested',
+      'approved',
+      'queued_for_print',
+      'printing',
+    ]);
+    const jobs = [...(jobsRaw ?? [])].sort((a, b) => {
+      const aActive = ACTIVE_QUEUE_STATUSES.has(a.status);
+      const bActive = ACTIVE_QUEUE_STATUSES.has(b.status);
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      const aTime = new Date(a.created_at).getTime();
+      const bTime = new Date(b.created_at).getTime();
+      if (aActive) {
+        return aTime - bTime; // FIFO: first uploaded stays at top (#1)
+      }
+      const aDoneTime = new Date(a.updated_at || a.created_at).getTime();
+      const bDoneTime = new Date(b.updated_at || b.created_at).getTime();
+      return bDoneTime - aDoneTime; // Completed/rejected move below active queue
+    });
 
     // Summary counts across entire shop
     const { data: allStatuses } = await supabase
