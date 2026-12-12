@@ -275,155 +275,149 @@ export function AdminRetentionPage() {
           </CardContent>
         </Card>
 
-        {/* Data Tables */}
+        {/* Cards View */}
         <Card>
-          <CardContent className="p-0 overflow-x-auto">
+          <CardContent className="p-4">
             {tab === 'documents' && (
-              <table className="w-full min-w-[820px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]">
-                    <th className="px-4 py-3 font-semibold">Username</th>
-                    <th className="px-4 py-3 font-semibold">Document Name</th>
-                    <th className="px-4 py-3 font-semibold">Upload Date</th>
-                    <th className="px-4 py-3 font-semibold">Expiry Date</th>
-                    <th className="px-4 py-3 font-semibold">Remaining Days</th>
-                    <th className="px-4 py-3 font-semibold">Deletion Status</th>
-                    <th className="px-4 py-3 font-semibold">WhatsApp Status</th>
-                    <th className="px-4 py-3 font-semibold text-right">Send Message</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {documents.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-[var(--color-text-secondary)]">
-                        No retained document records match the selected filter.
-                      </td>
-                    </tr>
-                  ) : (
-                    documents.map((d) => {
-                      const delMeta = RETENTION_STATUS_META[d.document_status];
-                      const waMeta = WHATSAPP_STATUS_META[d.whatsapp_status ?? 'not_sent'];
-                      return (
-                        <tr key={d.id} className="hover:bg-[var(--color-surface-subtle)]/40">
-                          <td className="px-4 py-3 font-semibold">{d.user_name}</td>
-                          <td className="px-4 py-3">{d.original_filename}</td>
-                          <td className="px-4 py-3">{formatDateTime(d.uploaded_at)}</td>
-                          <td className="px-4 py-3">{formatDateTime(d.expires_at)}</td>
-                          <td className="px-4 py-3 font-semibold">
-                            {d.document_status === 'active' ? `${d.remaining_days ?? 0} day(s)` : '0 days'}
-                          </td>
-                          <td className="px-4 py-3">
+              documents.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[var(--color-text-secondary)]">
+                  No retained document records match the selected filter.
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {documents.map((d) => {
+                    const delMeta = RETENTION_STATUS_META[d.document_status];
+                    const waMeta = WHATSAPP_STATUS_META[d.whatsapp_status ?? 'not_sent'];
+                    return (
+                      <div
+                        key={d.id}
+                        className="flex flex-col justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 shadow-sm transition hover:border-[var(--color-primary)]/40 hover:shadow-md"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold">{d.original_filename}</p>
+                              <p className="text-xs text-[var(--color-text-secondary)]">
+                                {d.user_name}
+                                {d.user_whatsapp_number ? ` · ${d.user_whatsapp_number}` : ''}
+                              </p>
+                            </div>
                             <Badge tone={delMeta?.tone || 'neutral'}>
                               {delMeta?.label || d.document_status}
                             </Badge>
-                          </td>
-                          <td className="px-4 py-3">
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 text-[11px]">
+                            <div>
+                              <span className="text-[var(--color-text-secondary)]">Uploaded</span>
+                              <p className="font-semibold">{formatDateTime(d.uploaded_at)}</p>
+                            </div>
+                            <div>
+                              <span className="text-[var(--color-text-secondary)]">Expires</span>
+                              <p className="font-semibold">{formatDateTime(d.expires_at)}</p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)]/70 pt-3">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-semibold text-[var(--color-primary)]">
+                              {d.document_status === 'active' ? `${d.remaining_days ?? 0} day(s) left` : '0 days left'}
+                            </span>
                             <Badge tone={waMeta?.tone || 'neutral'}>
-                              {waMeta?.label || d.whatsapp_status}
+                              WA: {waMeta?.label || d.whatsapp_status}
                             </Badge>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openSendForDoc(d)}
-                            >
-                              <Send className="h-3.5 w-3.5" />
-                              {d.whatsapp_status === 'not_sent' ? 'Send' : 'Resend'}
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openSendForDoc(d)}
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            {d.whatsapp_status === 'not_sent' ? 'Send' : 'Resend'}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
             )}
 
             {tab === 'whatsapp' && (
-              <table className="w-full min-w-[840px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]">
-                    <th className="px-4 py-3 font-semibold">Timestamp</th>
-                    <th className="px-4 py-3 font-semibold">Recipient</th>
-                    <th className="px-4 py-3 font-semibold">WhatsApp Number</th>
-                    <th className="px-4 py-3 font-semibold">Template</th>
-                    <th className="px-4 py-3 font-semibold">Meta Message ID</th>
-                    <th className="px-4 py-3 font-semibold">Delivery Status</th>
-                    <th className="px-4 py-3 font-semibold">Retries / Notes</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {whatsappLogs.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-[var(--color-text-secondary)]">
-                        No WhatsApp notification records yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    whatsappLogs.map((w) => {
-                      const waMeta = WHATSAPP_STATUS_META[w.delivery_status];
-                      return (
-                        <tr key={w.id}>
-                          <td className="px-4 py-3">{formatDateTime(w.created_at)}</td>
-                          <td className="px-4 py-3 font-semibold">{w.recipient_name}</td>
-                          <td className="px-4 py-3 font-mono text-[11px]">{w.whatsapp_number}</td>
-                          <td className="px-4 py-3 font-mono text-[11px]">{w.template_name}</td>
-                          <td className="px-4 py-3 font-mono text-[11px]">{w.meta_message_id || '-'}</td>
-                          <td className="px-4 py-3">
-                            <Badge tone={waMeta?.tone || 'neutral'}>{waMeta?.label || w.delivery_status}</Badge>
-                          </td>
-                          <td className="px-4 py-3 text-[var(--color-text-secondary)]">
-                            {w.retry_count > 0 ? `Retries: ${w.retry_count}. ` : ''}
-                            {w.error_message || '-'}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+              whatsappLogs.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[var(--color-text-secondary)]">
+                  No WhatsApp notification records yet.
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {whatsappLogs.map((w) => {
+                    const waMeta = WHATSAPP_STATUS_META[w.delivery_status];
+                    return (
+                      <div
+                        key={w.id}
+                        className="flex flex-col justify-between gap-2.5 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 text-xs shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-semibold">{w.recipient_name}</p>
+                            <p className="font-mono text-[11px] text-[var(--color-text-secondary)]">
+                              {w.whatsapp_number}
+                            </p>
+                          </div>
+                          <Badge tone={waMeta?.tone || 'neutral'}>{waMeta?.label || w.delivery_status}</Badge>
+                        </div>
+                        <div className="space-y-1 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 text-[11px]">
+                          <p className="font-mono">Template: {w.template_name}</p>
+                          <p className="font-mono text-[var(--color-text-secondary)]">
+                            Meta ID: {w.meta_message_id || '-'}
+                          </p>
+                          {(w.retry_count > 0 || w.error_message) && (
+                            <p className="text-[var(--color-error-text)]">
+                              {w.retry_count > 0 ? `Retries: ${w.retry_count}. ` : ''}
+                              {w.error_message || ''}
+                            </p>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[var(--color-text-secondary)]">
+                          {formatDateTime(w.created_at)}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
             )}
 
             {tab === 'deletions' && (
-              <table className="w-full min-w-[760px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]">
-                    <th className="px-4 py-3 font-semibold">Timestamp</th>
-                    <th className="px-4 py-3 font-semibold">Document</th>
-                    <th className="px-4 py-3 font-semibold">Status</th>
-                    <th className="px-4 py-3 font-semibold">Attempt #</th>
-                    <th className="px-4 py-3 font-semibold">Triggered By</th>
-                    <th className="px-4 py-3 font-semibold">Error / Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {deletionLogs.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-[var(--color-text-secondary)]">
-                        No deletion audit logs yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    deletionLogs.map((l) => (
-                      <tr key={l.id}>
-                        <td className="px-4 py-3">{formatDateTime(l.created_at)}</td>
-                        <td className="px-4 py-3 font-semibold">{l.original_filename}</td>
-                        <td className="px-4 py-3">
-                          <Badge tone={l.status === 'deleted' ? 'success' : l.status === 'failed' ? 'danger' : 'neutral'}>
-                            {l.status}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3">{l.attempt_number}</td>
-                        <td className="px-4 py-3">{l.triggered_by}</td>
-                        <td className="px-4 py-3 text-[var(--color-text-secondary)]">
-                          {l.error_message || `${l.deleted_paths?.length ?? 0} file(s) purged`}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+              deletionLogs.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[var(--color-text-secondary)]">
+                  No deletion audit logs yet.
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {deletionLogs.map((l) => (
+                    <div
+                      key={l.id}
+                      className="flex flex-col justify-between gap-2 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 text-xs shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="truncate text-sm font-semibold">{l.original_filename}</p>
+                        <Badge tone={l.status === 'deleted' ? 'success' : l.status === 'failed' ? 'danger' : 'neutral'}>
+                          {l.status}
+                        </Badge>
+                      </div>
+                      <p className="text-[var(--color-text-secondary)]">
+                        {l.error_message || `${l.deleted_paths?.length ?? 0} file(s) purged`}
+                      </p>
+                      <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--color-border)]/70 pt-2 text-[11px] text-[var(--color-text-secondary)]">
+                        <span>Attempt #{l.attempt_number} · {l.triggered_by}</span>
+                        <span>{formatDateTime(l.created_at)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
             )}
           </CardContent>
         </Card>

@@ -183,133 +183,131 @@ export function AdminSubscriptionsPage() {
           </CardContent>
         </Card>
 
-        {/* Data Table */}
+        {/* Cards View */}
         <Card>
-          <CardContent className="p-0 overflow-x-auto">
+          <CardContent className="p-4">
             {tab === 'subscriptions' ? (
-              <table className="w-full min-w-[820px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]">
-                    <th className="px-4 py-3 font-semibold">User</th>
-                    <th className="px-4 py-3 font-semibold">Plan</th>
-                    <th className="px-4 py-3 font-semibold">Status</th>
-                    <th className="px-4 py-3 font-semibold">Amount Paid</th>
-                    <th className="px-4 py-3 font-semibold">Cashfree Order ID</th>
-                    <th className="px-4 py-3 font-semibold">Validity / Expiry</th>
-                    <th className="px-4 py-3 font-semibold text-right">Manage</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {subscriptions.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-[var(--color-text-secondary)]">
-                        No matching subscription records found.
-                      </td>
-                    </tr>
-                  ) : (
-                    subscriptions.map((s) => (
-                      <tr key={s.id} className="hover:bg-[var(--color-surface-subtle)]/40">
-                        <td className="px-4 py-3">
-                          <p className="font-semibold">{s.user_name}</p>
-                          <p className="text-[11px] text-[var(--color-text-secondary)]">{s.user_email}</p>
-                        </td>
-                        <td className="px-4 py-3 font-semibold">{s.plan_name}</td>
-                        <td className="px-4 py-3">
-                          <Badge tone={SUBSCRIPTION_STATUS_META[s.status]?.tone || 'neutral'}>
-                            {s.is_lifetime && s.status === 'active'
-                              ? 'Lifetime Active'
-                              : SUBSCRIPTION_STATUS_META[s.status]?.label || s.status}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 font-semibold">₹{Number(s.amount_paid).toLocaleString('en-IN')}</td>
-                        <td className="px-4 py-3 font-mono text-[11px]">{s.cashfree_order_id || '-'}</td>
-                        <td className="px-4 py-3">
-                          {s.is_lifetime
-                            ? 'Lifetime (No Expiry)'
-                            : s.expiry_date
-                            ? formatDateTime(s.expiry_date)
-                            : '-'}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setEditingSub(s);
-                              setNextStatus(s.status);
-                              setReason('');
-                            }}
-                          >
-                            Update Status
-                          </Button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+              subscriptions.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[var(--color-text-secondary)]">
+                  No matching subscription records found.
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {subscriptions.map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex flex-col justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 shadow-sm transition hover:border-[var(--color-primary)]/40 hover:shadow-md"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold">{s.user_name}</p>
+                          <p className="truncate text-xs text-[var(--color-text-secondary)]">{s.user_email}</p>
+                        </div>
+                        <Badge tone={SUBSCRIPTION_STATUS_META[s.status]?.tone || 'neutral'}>
+                          {s.is_lifetime && s.status === 'active'
+                            ? 'Lifetime Active'
+                            : SUBSCRIPTION_STATUS_META[s.status]?.label || s.status}
+                        </Badge>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 text-xs">
+                        <div>
+                          <span className="text-[11px] text-[var(--color-text-secondary)]">Plan</span>
+                          <p className="font-semibold">{s.plan_name}</p>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-[var(--color-text-secondary)]">Amount Paid</span>
+                          <p className="font-semibold">₹{Number(s.amount_paid).toLocaleString('en-IN')}</p>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-[var(--color-text-secondary)]">Order ID</span>
+                          <p className="truncate font-mono text-[11px]">{s.cashfree_order_id || '-'}</p>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-[var(--color-text-secondary)]">Validity</span>
+                          <p className="text-[11px] font-medium">
+                            {s.is_lifetime
+                              ? 'Lifetime (No Expiry)'
+                              : s.expiry_date
+                              ? formatDateTime(s.expiry_date)
+                              : '-'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end border-t border-[var(--color-border)]/70 pt-2.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setEditingSub(s);
+                            setNextStatus(s.status);
+                            setReason('');
+                          }}
+                        >
+                          Update Status
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : transactions.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[var(--color-text-secondary)]">
+                No transactions found.
+              </div>
             ) : (
-              <table className="w-full min-w-[900px] text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]">
-                    <th className="px-4 py-3 font-semibold">Date</th>
-                    <th className="px-4 py-3 font-semibold">User</th>
-                    <th className="px-4 py-3 font-semibold">Plan</th>
-                    <th className="px-4 py-3 font-semibold">Order ID / Payment ID</th>
-                    <th className="px-4 py-3 font-semibold">Amount</th>
-                    <th className="px-4 py-3 font-semibold">Payment Status</th>
-                    <th className="px-4 py-3 font-semibold">Webhook / Refund</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {transactions.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-[var(--color-text-secondary)]">
-                        No transactions found.
-                      </td>
-                    </tr>
-                  ) : (
-                    transactions.map((t) => (
-                      <tr key={t.id} className="hover:bg-[var(--color-surface-subtle)]/40">
-                        <td className="px-4 py-3">{formatDateTime(t.created_at)}</td>
-                        <td className="px-4 py-3">
-                          <p className="font-semibold">{t.user_name}</p>
-                          <p className="text-[11px] text-[var(--color-text-secondary)]">{t.user_email}</p>
-                        </td>
-                        <td className="px-4 py-3 font-semibold">{t.plan_name}</td>
-                        <td className="px-4 py-3 font-mono text-[11px]">
-                          <div>Order: {t.cashfree_order_id}</div>
-                          <div className="text-[var(--color-text-secondary)]">
-                            Pay: {t.cashfree_payment_id || '-'}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 font-semibold">₹{Number(t.amount).toLocaleString('en-IN')}</td>
-                        <td className="px-4 py-3">
-                          <Badge
-                            tone={
-                              t.payment_status === 'success'
-                                ? 'success'
-                                : t.payment_status === 'pending'
-                                ? 'warning'
-                                : 'danger'
-                            }
-                          >
-                            {t.payment_status}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="font-medium">{t.webhook_status}</span>
-                          {t.refund_status && (
-                            <div className="text-[11px] text-[var(--color-warning-text)]">
-                              Refund: {t.refund_status} (₹{t.refund_amount ?? t.amount})
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+              <div className="grid gap-3 md:grid-cols-2">
+                {transactions.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex flex-col justify-between gap-2.5 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 text-xs shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{t.user_name}</p>
+                        <p className="truncate text-[var(--color-text-secondary)]">{t.user_email}</p>
+                      </div>
+                      <Badge
+                        tone={
+                          t.payment_status === 'success'
+                            ? 'success'
+                            : t.payment_status === 'pending'
+                            ? 'warning'
+                            : 'danger'
+                        }
+                      >
+                        {t.payment_status}
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 text-[11px]">
+                      <div>
+                        <span className="text-[var(--color-text-secondary)]">Plan & Amount</span>
+                        <p className="font-semibold">
+                          {t.plan_name} · ₹{Number(t.amount).toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-[var(--color-text-secondary)]">Webhook</span>
+                        <p className="font-semibold">{t.webhook_status}</p>
+                      </div>
+                      <div className="col-span-2 font-mono">
+                        Order: {t.cashfree_order_id} · Pay: {t.cashfree_payment_id || '-'}
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between text-[11px] text-[var(--color-text-secondary)]">
+                      <span>{formatDateTime(t.created_at)}</span>
+                      {t.refund_status && (
+                        <span className="text-[var(--color-warning-text)]">
+                          Refund: {t.refund_status} (₹{t.refund_amount ?? t.amount})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>

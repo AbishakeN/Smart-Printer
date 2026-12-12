@@ -216,106 +216,98 @@ export function PrintQueuePage() {
               No print queue dispatches match this filter.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
-                  <tr>
-                    <th className="px-4 py-3">Job</th>
-                    <th className="px-4 py-3">Printer</th>
-                    <th className="px-4 py-3">Progress</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {pagedQueue.map((q) => {
-                    const isActive = q.queue_status === 'printing' || q.queue_status === 'queued';
-                    const progressVal =
-                      q.queue_status === 'completed'
-                        ? 100
-                        : q.queue_status === 'printing'
-                        ? 65
-                        : q.queue_status === 'queued'
-                        ? 25
-                        : 100;
-                    return (
-                      <tr
-                        key={q.id}
-                        className="even:bg-[var(--color-surface-subtle)]/40 hover:bg-[var(--color-primary-soft)]/50"
-                      >
-                        <td className="px-4 py-3">
-                          <div className="font-mono font-semibold">{q.print_jobs.job_number}</div>
-                          <div className="text-[11px] text-[var(--color-text-secondary)]">
-                            {q.print_jobs.file_name}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium">{q.printers?.name}</div>
-                          <div className="text-[11px] text-[var(--color-text-secondary)]">
-                            {formatDateTime(q.created_at)}
-                          </div>
-                        </td>
-                        <td className="w-40 px-4 py-3">
-                          <ProgressBar
-                            value={progressVal}
-                            animated={isActive}
-                            tone={
-                              q.queue_status === 'completed'
-                                ? 'success'
-                                : q.queue_status === 'failed'
-                                ? 'danger'
-                                : 'info'
-                            }
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge
-                            tone={
-                              q.queue_status === 'completed'
-                                ? 'success'
-                                : q.queue_status === 'failed'
-                                ? 'danger'
-                                : q.queue_status === 'queued'
-                                ? 'warning'
-                                : 'info'
-                            }
-                          >
-                            {q.queue_status}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                            {q.queue_status !== 'completed' && (
-                              <>
-                                <Button
-                                  size="sm"
-                                  variant="success"
-                                  onClick={() => handleConfirm(q.id, 'completed')}
-                                >
-                                  <CheckCircle2 className="h-3.5 w-3.5" /> Confirm
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => handleConfirm(q.id, 'failed')}
-                                >
-                                  <XCircle className="h-3.5 w-3.5" /> Fail
-                                </Button>
-                              </>
-                            )}
-                            <a
-                              href={`/admin/jobs/${q.job_id}`}
-                              className="inline-flex items-center gap-1 px-2 text-xs font-semibold text-[var(--color-primary)] hover:underline"
+            <div className="grid gap-3 p-4 md:grid-cols-2">
+              {pagedQueue.map((q) => {
+                const isActive = q.queue_status === 'printing' || q.queue_status === 'queued';
+                const progressVal =
+                  q.queue_status === 'completed'
+                    ? 100
+                    : q.queue_status === 'printing'
+                    ? 65
+                    : q.queue_status === 'queued'
+                    ? 25
+                    : 100;
+                return (
+                  <div
+                    key={q.id}
+                    className="flex flex-col justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 shadow-sm transition hover:border-[var(--color-primary)]/40 hover:shadow-md"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs font-bold text-[var(--color-primary)]">
+                            {q.print_jobs.job_number}
+                          </p>
+                          <p className="truncate text-sm font-semibold">{q.print_jobs.file_name}</p>
+                        </div>
+                        <Badge
+                          tone={
+                            q.queue_status === 'completed'
+                              ? 'success'
+                              : q.queue_status === 'failed'
+                              ? 'danger'
+                              : q.queue_status === 'queued'
+                              ? 'warning'
+                              : 'info'
+                          }
+                        >
+                          {q.queue_status}
+                        </Badge>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-text-secondary)]">
+                        <span className="font-medium text-[var(--color-text-primary)]">
+                          {q.printers?.name || 'Shop Printer'}
+                        </span>
+                        <span>{formatDateTime(q.created_at)}</span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <ProgressBar
+                          value={progressVal}
+                          animated={isActive}
+                          tone={
+                            q.queue_status === 'completed'
+                              ? 'success'
+                              : q.queue_status === 'failed'
+                              ? 'danger'
+                              : 'info'
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)]/70 pt-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {q.queue_status !== 'completed' && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="success"
+                              onClick={() => handleConfirm(q.id, 'completed')}
                             >
-                              View <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Confirm
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => handleConfirm(q.id, 'failed')}
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Fail
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                      <a
+                        href={`/admin/jobs/${q.job_id}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-primary)] hover:underline"
+                      >
+                        View <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 

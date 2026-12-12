@@ -326,17 +326,27 @@ export function AdminDashboard({
           </CardContent>
         </Card>
 
-        {/* Recent Jobs Table (8 cols on desktop) */}
+        {/* Recent Jobs Cards (8 cols on desktop) */}
         <Card className="col-span-12 overflow-hidden lg:col-span-8">
-          <CardHeader className="border-b border-[var(--color-border)] pb-3">
-            <CardTitle>Recent Print Jobs ({jobs.length})</CardTitle>
+          <CardHeader className="flex flex-row items-center justify-between border-b border-[var(--color-border)] pb-3">
+            <CardTitle>Print Jobs & Tasks ({jobs.length})</CardTitle>
+            {statusFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
+              >
+                Show All
+              </button>
+            )}
           </CardHeader>
 
           {isLoading ? (
-            <div className="space-y-3 p-5">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
+            <div className="grid gap-3 p-5 sm:grid-cols-2">
+              <Skeleton className="h-36 w-full" />
+              <Skeleton className="h-36 w-full" />
+              <Skeleton className="h-36 w-full" />
+              <Skeleton className="h-36 w-full" />
             </div>
           ) : jobs.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-12 text-center">
@@ -349,109 +359,115 @@ export function AdminDashboard({
               </p>
             </div>
           ) : (
-            <div className="max-h-[520px] overflow-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
-                  <tr>
-                    <th className="px-4 py-3">Job ID</th>
-                    <th className="px-4 py-3">Document</th>
-                    <th className="px-4 py-3">Specs</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {jobs.map((job) => {
-                    const meta = JOB_STATUS_META[job.status];
-                    const isPendingApproval = job.status === 'pending_review' || job.status === 'admin_reviewing';
-                    return (
-                      <tr
-                        key={job.id}
-                        className={
-                          isPendingApproval
-                            ? 'bg-[var(--color-warning-soft)]/45 transition-colors hover:bg-[var(--color-warning-soft)]/70'
-                            : 'transition-colors even:bg-[var(--color-surface-subtle)]/40 hover:bg-[var(--color-primary-soft)]/50'
-                        }
-                      >
-                        <td className="px-4 py-3 font-mono font-semibold">
-                          <div>{job.job_number}</div>
-                          <div className="font-sans text-[11px] font-normal text-[var(--color-text-secondary)]">
+            <div className="grid max-h-[620px] gap-3 overflow-y-auto p-4 sm:grid-cols-2">
+              {jobs.map((job) => {
+                const meta = JOB_STATUS_META[job.status];
+                const isPendingApproval = job.status === 'pending_review' || job.status === 'admin_reviewing';
+                return (
+                  <div
+                    key={job.id}
+                    className={`flex flex-col justify-between gap-3 rounded-[14px] border p-4 shadow-sm transition-all duration-150 hover:shadow-md ${
+                      isPendingApproval
+                        ? 'border-[var(--color-warning)]/50 bg-[var(--color-warning-soft)]/35'
+                        : 'border-[var(--color-border)] bg-[var(--color-bg)] hover:border-[var(--color-primary)]/40'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono text-xs font-bold text-[var(--color-primary)]">
+                            {job.job_number}
+                          </p>
+                          <p className="text-[11px] text-[var(--color-text-secondary)]">
                             {formatDateTime(job.created_at)}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="max-w-[180px] truncate font-semibold">{job.file_name}</div>
-                          <div className="text-[11px] capitalize text-[var(--color-text-secondary)]">
-                            {job.customer_name || 'QR Guest'} · {job.service_type.replace(/_/g, ' ')}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-[var(--color-text-secondary)]">
-                          <span className="font-semibold text-[var(--color-text-primary)]">
-                            {job.sheet_count}p × {job.copies}
-                          </span>{' '}
-                          · {job.paper_size} · <span className="uppercase">{job.colour_mode}</span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge tone={meta?.tone || 'neutral'}>{meta?.label || job.status}</Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
-                            {canApprove && (isPendingApproval || job.status === 'changes_requested') && (
-                              <>
-                                {canDispatch && (
-                                  <Button
-                                    size="sm"
-                                    variant="success"
-                                    disabled={busyJobId === job.id}
-                                    onClick={() => void handleQuickApprove(job, true)}
-                                    title="Approve & print immediately"
-                                  >
-                                    <Printer className="h-3.5 w-3.5" /> Approve & Print
-                                  </Button>
-                                )}
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busyJobId === job.id}
-                                  onClick={() => void handleQuickApprove(job, false)}
-                                  title="Approve only and send to Print Queue"
-                                >
-                                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--color-success)]" /> Approve
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={busyJobId === job.id}
-                                  onClick={() => setRejectTargetJob(job)}
-                                  title="Quick reject with reason"
-                                  className="text-[var(--color-error)] hover:bg-[var(--color-error-soft)]"
-                                >
-                                  <XCircle className="h-3.5 w-3.5" />
-                                </Button>
-                              </>
-                            )}
-                            {job.status === 'approved' && canDispatch && (
+                          </p>
+                        </div>
+                        <Badge tone={meta?.tone || 'neutral'}>{meta?.label || job.status}</Badge>
+                      </div>
+
+                      <div>
+                        <p className="truncate text-sm font-semibold text-[var(--color-text-primary)]">
+                          {job.file_name || 'Untitled Document'}
+                        </p>
+                        <p className="mt-0.5 text-xs capitalize text-[var(--color-text-secondary)]">
+                          {job.customer_name || 'QR Guest'} · {job.service_type.replace(/_/g, ' ')}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 font-semibold">
+                          {job.sheet_count}p × {job.copies}
+                        </span>
+                        <span className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5">
+                          {job.paper_size}
+                        </span>
+                        <span className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 uppercase">
+                          {job.colour_mode}
+                        </span>
+                        {job.customer_whatsapp && (
+                          <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-emerald-700 dark:text-emerald-300">
+                            {job.customer_whatsapp}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--color-border)]/70 pt-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {canApprove && (isPendingApproval || job.status === 'changes_requested') && (
+                          <>
+                            {canDispatch && (
                               <Button
                                 size="sm"
-                                variant="primary"
+                                variant="success"
                                 disabled={busyJobId === job.id}
-                                onClick={() => void handleQuickDispatch(job)}
+                                onClick={() => void handleQuickApprove(job, true)}
+                                title="Approve & print immediately"
                               >
-                                <Printer className="h-3.5 w-3.5" /> Print Now
+                                <Printer className="h-3.5 w-3.5" /> Approve & Print
                               </Button>
                             )}
-                            <Link to={`/admin/jobs/${job.id}`}>
-                              <Button size="sm" variant="secondary">
-                                <Eye className="h-3.5 w-3.5" /> Review
-                              </Button>
-                            </Link>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busyJobId === job.id}
+                              onClick={() => void handleQuickApprove(job, false)}
+                              title="Approve only and send to Print Queue"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-[var(--color-success)]" /> Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busyJobId === job.id}
+                              onClick={() => setRejectTargetJob(job)}
+                              title="Quick reject with reason"
+                              className="text-[var(--color-error)] hover:bg-[var(--color-error-soft)]"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        )}
+                        {job.status === 'approved' && canDispatch && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            disabled={busyJobId === job.id}
+                            onClick={() => void handleQuickDispatch(job)}
+                          >
+                            <Printer className="h-3.5 w-3.5" /> Print Now
+                          </Button>
+                        )}
+                      </div>
+                      <Link to={`/admin/jobs/${job.id}`}>
+                        <Button size="sm" variant="secondary">
+                          <Eye className="h-3.5 w-3.5" /> Review
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </Card>

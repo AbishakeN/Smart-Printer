@@ -120,70 +120,66 @@ export function UsersStaffPage() {
           </Card>
         )}
 
-        <Card className="col-span-12 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] font-semibold uppercase text-[var(--color-text-secondary)]">
-                <tr>
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">Email</th>
-                  {isSuperAdmin && <th className="px-4 py-3">Shop</th>}
-                  <th className="px-4 py-3">Role</th>
-                  <th className="px-4 py-3">Status</th>
-                  {canCreateUsers && <th className="px-4 py-3 text-right">Manage</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {(data?.users ?? []).map((u) => {
-                  const canManageRow = isSuperAdmin || (user?.role === 'admin' && u.role === 'staff');
-                  return (
-                    <tr key={u.id} className="even:bg-[var(--color-surface-subtle)]/40">
-                      <td className="px-4 py-3 font-semibold">{u.name}</td>
-                      <td className="px-4 py-3 text-[var(--color-text-secondary)]">{u.email}</td>
+        <Card className="col-span-12">
+          <CardHeader className="border-b border-[var(--color-border)] pb-3">
+            <CardTitle>Team Accounts ({(data?.users ?? []).length})</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            {(data?.users ?? []).map((u) => {
+              const canManageRow = isSuperAdmin || (user?.role === 'admin' && u.role === 'staff');
+              return (
+                <div
+                  key={u.id}
+                  className="flex flex-col justify-between gap-3 rounded-[14px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 text-xs shadow-sm transition hover:border-[var(--color-primary)]/40 hover:shadow-md"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{u.name}</p>
+                        <p className="truncate text-[var(--color-text-secondary)]">{u.email}</p>
+                      </div>
+                      <Badge tone={u.active ? 'success' : 'danger'}>
+                        {u.active ? 'Active' : 'Disabled'}
+                      </Badge>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="info">{u.role.replace('_', ' ').toUpperCase()}</Badge>
                       {isSuperAdmin && (
-                        <td className="px-4 py-3 text-[var(--color-text-secondary)]">
-                          {u.shop_name || 'Global'}
-                        </td>
+                        <Badge tone="neutral">{u.shop_name || 'Global'}</Badge>
                       )}
-                      <td className="px-4 py-3 font-semibold uppercase">{u.role.replace('_', ' ')}</td>
-                      <td className="px-4 py-3">
-                        <Badge tone={u.active ? 'success' : 'danger'}>
-                          {u.active ? 'Active' : 'Disabled'}
-                        </Badge>
-                      </td>
-                      {canCreateUsers && (
-                        <td className="px-4 py-3 text-right">
-                          {canManageRow && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={async () => {
-                                try {
-                                  await apiFetch(`/admin/users/${u.id}`, {
-                                    method: 'PATCH',
-                                    body: JSON.stringify({ active: !u.active }),
-                                  });
-                                  refetch();
-                                } catch (err) {
-                                  toast({
-                                    title: 'Update failed',
-                                    description: (err as Error).message,
-                                    tone: 'error',
-                                  });
-                                }
-                              }}
-                            >
-                              {u.active ? 'Disable' : 'Activate'}
-                            </Button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                  </div>
+
+                  {canCreateUsers && canManageRow && (
+                    <div className="flex justify-end border-t border-[var(--color-border)]/70 pt-2.5">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={async () => {
+                          try {
+                            await apiFetch(`/admin/users/${u.id}`, {
+                              method: 'PATCH',
+                              body: JSON.stringify({ active: !u.active }),
+                            });
+                            refetch();
+                          } catch (err) {
+                            toast({
+                              title: 'Update failed',
+                              description: (err as Error).message,
+                              tone: 'error',
+                            });
+                          }
+                        }}
+                      >
+                        {u.active ? 'Disable' : 'Activate'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </CardContent>
         </Card>
       </div>
     </AdminLayout>
