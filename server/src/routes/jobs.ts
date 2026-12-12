@@ -32,6 +32,7 @@ import { createNotification, notifyShopAdmins } from '../services/notificationSe
 import { generatePrintReadyPdf } from '../services/printPdfService.js';
 import {
   compute30DayExpiry,
+  normalizeCustomerWhatsapp,
   recordUploadedRetainedDocument,
 } from '../services/retentionService.js';
 import {
@@ -95,7 +96,7 @@ async function invalidateApprovalsIfNeeded(
   return nextVersion;
 }
 
-async function recomputeAndSaveLayout(jobId: string): Promise<void> {
+async function recomputeAndSaveLayout(jobId: string, extraFields: Record<string, unknown> = {}): Promise<void> {
   const supabase = getSupabaseAdmin();
   const [{ data: job }, { data: files }] = await Promise.all([
     supabase.from('print_jobs').select('*').eq('id', jobId).single(),
@@ -131,18 +132,22 @@ async function recomputeAndSaveLayout(jobId: string): Promise<void> {
   const printSettings = { ...DEFAULT_PRINT_SETTINGS, ...(job.print_settings || {}) } as PrintSettings;
   const layout = computeSmartLayout(sourceSpecs, printSettings, job.service_type as ServiceType);
 
-  await supabase
-    .from('print_jobs')
-    .update({
-      page_count: Math.max(1, totalPages),
-      sheet_count: layout.totalSheets,
-      layout_settings: layout,
-      file_name: fileList[0]?.file_name ?? job.file_name,
-      file_type: fileList[0]?.file_type ?? job.file_type,
-      original_file_path: fileList[0]?.original_path ?? job.original_file_path,
-      processed_file_path: fileList[0]?.processed_path ?? job.processed_file_path,
-    })
-    .eq('id', jobId);
+  const updatePayload: Record<string, unknown> = {
+    page_count: Math.max(1, totalPages),
+    sheet_count: layout.totalSheets,
+    layout_settings: layout,
+    file_name: fileList[0]?.file_name ?? job.file_name,
+    file_type: fileList[0]?.file_type ?? job.file_type,
+    original_file_path: fileList[0]?.original_path ?? job.original_file_path,
+    processed_file_path: fileList[0]?.processed_path ?? job.processed_file_path,
+    ...extraFields,
+  };
+
+  const { error } = await supabase.from('print_jobs').update(updatePayload).eq('id', jobId);
+  if (error && /customer_whatsapp/i.test(error.message)) {
+    const { customer_whatsapp: _ignored, ...fallbackPayload } = updatePayload;
+    await supabase.from('print_jobs').update(fallbackPayload).eq('id', jobId);
+  }
 }
 
 // Customer: list my jobs
@@ -283,27 +288,39 @@ jobsRouter.post('/', requireCustomerOrOperator, async (req, res, next) => {
 
     const expiresAt = new Date(Date.now() + (shop.retention_days || 7) * 86400 * 1000).toISOString();
 
-    const { data: job, error } = await supabase
+    const baseInsert: Record<string, unknown> = {
+      job_number: jobNumber,
+      shop_id: body.shopId,
+      customer_id: req.authUser?.id ?? null,
+      customer_session_id: sessionId,
+      customer_name: body.customerName ?? null,
+      customer_note: body.customerNote ?? null,
+      status: 'uploaded',
+      service_type: body.serviceType,
+      paper_size: initialSettings.paperSize,
+      orientation: initialSettings.orientation,
+      colour_mode: initialSettings.colourMode,
+      copies: initialSettings.copies,
+      print_settings: initialSettings,
+      layout_settings: computeSmartLayout([], initialSettings, body.serviceType),
+      expires_at: expiresAt,
+    };
+    const normalizedWa = normalizeCustomerWhatsapp(body.customerWhatsapp);
+    const insertWithWa: Record<string, unknown> = normalizedWa
+      ? { ...baseInsert, customer_whatsapp: normalizedWa }
+      : baseInsert;
+
+    let { data: job, error } = await supabase
       .from('print_jobs')
-      .insert({
-        job_number: jobNumber,
-        shop_id: body.shopId,
-        customer_id: req.authUser?.id ?? null,
-        customer_session_id: sessionId,
-        customer_name: body.customerName ?? null,
-        customer_note: body.customerNote ?? null,
-        status: 'uploaded',
-        service_type: body.serviceType,
-        paper_size: initialSettings.paperSize,
-        orientation: initialSettings.orientation,
-        colour_mode: initialSettings.colourMode,
-        copies: initialSettings.copies,
-        print_settings: initialSettings,
-        layout_settings: computeSmartLayout([], initialSettings, body.serviceType),
-        expires_at: expiresAt,
-      })
+      .insert(insertWithWa)
       .select('*')
       .single();
+
+    if (error && /customer_whatsapp/i.test(error.message)) {
+      const retry = await supabase.from('print_jobs').insert(baseInsert).select('*').single();
+      job = retry.data;
+      error = retry.error;
+    }
 
     if (error || !job) throw new AppError(error?.message ?? 'Failed to create job', 400);
 
@@ -348,81 +365,90 @@ jobsRouter.post(
         .order('sequence_number', { ascending: false })
         .limit(1);
 
-      let seq = (existingFiles?.[0]?.sequence_number ?? 0) + 1;
-      const insertedFiles: PrintJobFile[] = [];
+      const baseSeq = (existingFiles?.[0]?.sequence_number ?? 0) + 1;
 
-      await supabase.from('print_jobs').update({ status: 'processing' }).eq('id', jobId);
-
-      for (const file of files) {
+      // Validate all files up-front before touching storage
+      const prepared = files.map((file, idx) => {
         const ext = path.extname(file.originalname).replace('.', '').toLowerCase();
         if (!validateMagicBytes(file.buffer, ext)) {
           throw new AppError(`File "${file.originalname}" failed content signature verification.`, 400, 'INVALID_MAGIC_BYTES');
         }
+        return { file, ext, sequenceNumber: baseSeq + idx };
+      });
 
-        const fileUuid = crypto.randomUUID();
-        const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const originalPath = `${job.shop_id}/${jobId}/original/${fileUuid}-${safeName}`;
+      const waNum = normalizeCustomerWhatsapp(
+        typeof req.body?.whatsappNumber === 'string' ? req.body.whatsappNumber : undefined
+      );
+      const waOptIn = req.body?.whatsappOptIn === true || req.body?.whatsappOptIn === 'true';
 
-        const processed = await processUploadedDocument(file.buffer, ext, file.originalname);
-        const processedPath = `${job.shop_id}/${jobId}/processed/${fileUuid}.${processed.processedExt}`;
-        await Promise.all([
-          uploadPrivateObject(originalPath, file.buffer, file.mimetype || 'application/octet-stream'),
-          uploadPrivateObject(processedPath, processed.processedBuffer, processed.processedMime),
-        ]);
+      const insertedFiles = await Promise.all(
+        prepared.map(async ({ file, ext, sequenceNumber }) => {
+          const fileUuid = crypto.randomUUID();
+          const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+          const originalPath = `${job.shop_id}/${jobId}/original/${fileUuid}-${safeName}`;
 
-        const { data: fileRow, error } = await supabase
-          .from('print_job_files')
-          .insert({
-            job_id: jobId,
-            original_path: originalPath,
-            processed_path: processedPath,
-            file_type: ext,
-            mime_type: processed.processedMime,
-            file_name: file.originalname,
-            file_size_bytes: file.size,
-            page_count: processed.pageCount,
-            sequence_number: seq++,
-            side,
-            edit_settings: {
-              ...DEFAULT_EDIT_SETTINGS,
-              naturalWidthPx: processed.widthPx,
-              naturalHeightPx: processed.heightPx,
-            },
-          })
-          .select('*')
-          .single();
+          const processed = await processUploadedDocument(file.buffer, ext, file.originalname);
+          const processedPath = `${job.shop_id}/${jobId}/processed/${fileUuid}.${processed.processedExt}`;
+          await Promise.all([
+            uploadPrivateObject(originalPath, file.buffer, file.mimetype || 'application/octet-stream'),
+            uploadPrivateObject(processedPath, processed.processedBuffer, processed.processedMime),
+          ]);
 
-        if (error || !fileRow) throw new AppError(error?.message ?? 'Failed to save file metadata', 400);
-        insertedFiles.push(fileRow as PrintJobFile);
+          const { data: fileRow, error } = await supabase
+            .from('print_job_files')
+            .insert({
+              job_id: jobId,
+              original_path: originalPath,
+              processed_path: processedPath,
+              file_type: ext,
+              mime_type: processed.processedMime,
+              file_name: file.originalname,
+              file_size_bytes: file.size,
+              page_count: processed.pageCount,
+              sequence_number: sequenceNumber,
+              side,
+              edit_settings: {
+                ...DEFAULT_EDIT_SETTINGS,
+                naturalWidthPx: processed.widthPx,
+                naturalHeightPx: processed.heightPx,
+              },
+            })
+            .select('*')
+            .single();
 
-        const waNum = typeof req.body?.whatsappNumber === 'string' ? req.body.whatsappNumber : undefined;
-        const waOptIn = req.body?.whatsappOptIn === true || req.body?.whatsappOptIn === 'true';
+          if (error || !fileRow) throw new AppError(error?.message ?? 'Failed to save file metadata', 400);
 
-        await recordUploadedRetainedDocument({
-          fileRow: fileRow as PrintJobFile,
-          job,
-          authUser: req.authUser,
-          whatsappNumberOverride: waNum,
-          whatsappOptInOverride: waOptIn,
-          req,
-        });
-      }
+          await recordUploadedRetainedDocument({
+            fileRow: fileRow as PrintJobFile,
+            job,
+            authUser: req.authUser,
+            whatsappNumberOverride: waNum ?? undefined,
+            whatsappOptInOverride: waOptIn,
+            req,
+          });
 
-      await invalidateApprovalsIfNeeded(
-        job,
-        req.authUser?.id ?? null,
-        req.authUser?.role ?? 'customer',
-        'Files added to job'
+          return fileRow as PrintJobFile;
+        })
       );
 
-      await recomputeAndSaveLayout(jobId);
+      if (job.status === 'approved' || (job.current_version && job.current_version > 1)) {
+        await invalidateApprovalsIfNeeded(
+          job,
+          req.authUser?.id ?? null,
+          req.authUser?.role ?? 'customer',
+          'Files added to job'
+        );
+      }
 
       const retentionExpiresAt = compute30DayExpiry(new Date()).toISOString();
       const jobPatch: Record<string, unknown> = { expires_at: retentionExpiresAt };
       if (job.status === 'uploaded' || job.status === 'processing') {
         jobPatch.status = 'uploaded';
       }
-      await supabase.from('print_jobs').update(jobPatch).eq('id', jobId);
+      if (waNum) {
+        jobPatch.customer_whatsapp = waNum;
+      }
+      await recomputeAndSaveLayout(jobId, jobPatch);
 
       const enriched = await Promise.all(
         insertedFiles.map(async (f) => {
@@ -698,6 +724,12 @@ jobsRouter.patch('/:jobId/config', requireCustomerOrOperator, async (req, res, n
     if (body.customerName !== undefined) updatePayload.customer_name = body.customerName;
     if (body.customerNote !== undefined) updatePayload.customer_note = body.customerNote;
 
+    const normalizedWa =
+      body.customerWhatsapp !== undefined ? normalizeCustomerWhatsapp(body.customerWhatsapp) : undefined;
+    if (normalizedWa) {
+      updatePayload.customer_whatsapp = normalizedWa;
+    }
+
     if (body.printSettings) {
       updatePayload.print_settings = body.printSettings;
       updatePayload.paper_size = body.printSettings.paperSize;
@@ -712,14 +744,38 @@ jobsRouter.patch('/:jobId/config', requireCustomerOrOperator, async (req, res, n
       updatePayload.sheet_count = body.layoutSettings.totalSheets;
     }
 
-    const { data: updated, error } = await supabase
+    let { data: updated, error } = await supabase
       .from('print_jobs')
       .update(updatePayload)
       .eq('id', jobId)
       .select('*')
       .single();
 
+    if (error && /customer_whatsapp/i.test(error.message)) {
+      const { customer_whatsapp: _ignored, ...fallbackPayload } = updatePayload;
+      const retry = await supabase.from('print_jobs').update(fallbackPayload).eq('id', jobId).select('*').single();
+      updated = retry.data;
+      error = retry.error;
+    }
+
     if (error || !updated) throw new AppError(error?.message ?? 'Failed to update configuration', 400);
+
+    // Keep retained_documents contact details synchronized when customer fills Name / WhatsApp on upload/config screen
+    if (body.customerName || normalizedWa) {
+      const retainedPatch: Record<string, unknown> = {};
+      if (body.customerName) retainedPatch.user_display_name = body.customerName;
+      if (normalizedWa) retainedPatch.customer_whatsapp = normalizedWa;
+      const { error: retErr } = await supabase
+        .from('retained_documents')
+        .update(retainedPatch)
+        .eq('job_id', jobId);
+      if (retErr && /customer_whatsapp/i.test(retErr.message) && body.customerName) {
+        await supabase
+          .from('retained_documents')
+          .update({ user_display_name: body.customerName })
+          .eq('job_id', jobId);
+      }
+    }
 
     const nextVer = await invalidateApprovalsIfNeeded(
       job,
@@ -740,6 +796,44 @@ jobsRouter.patch('/:jobId/config', requireCustomerOrOperator, async (req, res, n
     }
 
     res.json({ job: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Download a specific job file directly to device Files (processed or original)
+jobsRouter.get('/:jobId/files/:fileId/download', requireCustomerOrOperator, async (req, res, next) => {
+  try {
+    const jobId = String(req.params.jobId);
+    const fileId = String(req.params.fileId);
+    const version = req.query.version === 'original' ? 'original' : 'processed';
+    const supabase = getSupabaseAdmin();
+
+    const { data: job } = await supabase.from('print_jobs').select('*').eq('id', jobId).single();
+    if (!job) throw new AppError('Job not found', 404);
+    if (!canAccessJob(req, job)) throw new AppError('Forbidden', 403);
+    if (job.expires_at && new Date(job.expires_at).getTime() <= Date.now()) {
+      throw new AppError('This document has passed its retention period and can no longer be downloaded.', 410);
+    }
+
+    const { data: fileRow } = await supabase
+      .from('print_job_files')
+      .select('*')
+      .eq('id', fileId)
+      .eq('job_id', jobId)
+      .single();
+    if (!fileRow) throw new AppError('File not found', 404);
+
+    const storagePath =
+      version === 'original'
+        ? fileRow.original_path
+        : fileRow.processed_path || fileRow.original_path;
+    const buffer = await downloadPrivateObject(storagePath);
+
+    const safeFileName = String(fileRow.file_name || 'document').replace(/["\r\n]/g, '_');
+    res.setHeader('Content-Type', fileRow.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+    res.send(buffer);
   } catch (err) {
     next(err);
   }

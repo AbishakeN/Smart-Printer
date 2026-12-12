@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Send, ShieldCheck, SlidersHorizontal, LayoutGrid, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Send, ShieldCheck, SlidersHorizontal, LayoutGrid, ChevronDown, ChevronUp, MessageSquare, User } from 'lucide-react';
 import {
   DEFAULT_PRINT_SETTINGS,
   computeSmartLayout,
@@ -49,7 +49,12 @@ export function PrintWizard() {
   const [layoutSettings, setLayoutSettings] = useState<LayoutSettings>(() =>
     computeSmartLayout([], DEFAULT_PRINT_SETTINGS, initialService)
   );
-  const [customerName, setCustomerName] = useState('');
+  const [customerName, setCustomerName] = useState(
+    () => localStorage.getItem('expressprint_customer_name') || ''
+  );
+  const [customerWhatsapp, setCustomerWhatsapp] = useState(
+    () => localStorage.getItem('expressprint_customer_whatsapp') || ''
+  );
   const [customerNote, setCustomerNote] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -73,6 +78,7 @@ export function PrintWizard() {
       setPrintSettings({ ...DEFAULT_PRINT_SETTINGS, ...res.job.print_settings });
       setLayoutSettings(res.job.layout_settings);
       setCustomerName(res.job.customer_name || '');
+      if (res.job.customer_whatsapp) setCustomerWhatsapp(res.job.customer_whatsapp);
       setCustomerNote(res.job.customer_note || '');
       if (res.files[0]?.mime_type.startsWith('image/')) setEditingFile(res.files[0]);
     })();
@@ -123,6 +129,8 @@ export function PrintWizard() {
       body: JSON.stringify({
         shopId: shopData.shop.id,
         serviceType: chosenService,
+        customerName: customerName.trim() || undefined,
+        customerWhatsapp: customerWhatsapp.trim() || undefined,
       }),
     });
     setJob(res.job);
@@ -167,8 +175,9 @@ export function PrintWizard() {
       body: JSON.stringify({
         printSettings: nextSettings,
         layoutSettings: nextLayout,
-        customerName: customerName || undefined,
-        customerNote: customerNote || undefined,
+        customerName: customerName.trim() || undefined,
+        customerWhatsapp: customerWhatsapp.trim() || undefined,
+        customerNote: customerNote.trim() || undefined,
       }),
     });
   };
@@ -279,6 +288,44 @@ export function PrintWizard() {
               )}
             </div>
 
+            {/* Mobile / WhatsApp Number & Name right on the Uploading Page */}
+            <Card className="border-[var(--color-primary)]/20 bg-[var(--color-surface)]">
+              <CardContent className="grid gap-3 p-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
+                    <User className="h-3.5 w-3.5 text-[var(--color-primary)]" /> Your Name (Optional)
+                  </label>
+                  <Input
+                    placeholder="e.g. Rahul"
+                    value={customerName}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomerName(val);
+                      localStorage.setItem('expressprint_customer_name', val);
+                    }}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
+                    <MessageSquare className="h-3.5 w-3.5 text-emerald-600" /> WhatsApp / Mobile Number (For Updates & Reprint)
+                  </label>
+                  <Input
+                    type="tel"
+                    placeholder="e.g. 9876543210 or +919876543210"
+                    value={customerWhatsapp}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomerWhatsapp(val);
+                      localStorage.setItem('expressprint_customer_whatsapp', val);
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] text-[var(--color-text-secondary)] sm:col-span-2">
+                  Used by shop staff to send manual WhatsApp pickup alerts and 30-day reprint access updates.
+                </p>
+              </CardContent>
+            </Card>
+
             {shopLoading || !job ? (
               <Card>
                 <CardContent className="py-10 text-center text-sm text-slate-500">
@@ -291,6 +338,7 @@ export function PrintWizard() {
                 files={files}
                 printSettings={printSettings}
                 requireBackSide={serviceType === 'id_card_front_back'}
+                whatsappNumber={customerWhatsapp}
                 onFilesUpdated={() => reloadJob(job.id)}
                 onSettingsChange={(next) => {
                   setPrintSettings(next);
@@ -306,6 +354,7 @@ export function PrintWizard() {
               <UniversalUploader
                 jobId={job.id}
                 files={files}
+                whatsappNumber={customerWhatsapp}
                 onFilesUpdated={() => reloadJob(job.id)}
                 onReorder={async (orderedFileIds) => {
                   await apiFetch(`/jobs/${job.id}/files/reorder`, {
@@ -327,7 +376,16 @@ export function PrintWizard() {
             )}
 
             <div className="flex justify-end pt-2">
-              <Button size="lg" disabled={files.length === 0} onClick={() => setStep(2)}>
+              <Button
+                size="lg"
+                disabled={files.length === 0 || busy}
+                onClick={async () => {
+                  if (customerName.trim() || customerWhatsapp.trim()) {
+                    await saveConfigToServer(printSettings, layoutSettings).catch(() => {});
+                  }
+                  setStep(2);
+                }}
+              >
                 Continue to Print Settings <ArrowRight className="h-4 w-4" />
               </Button>
             </div>
@@ -479,7 +537,7 @@ export function PrintWizard() {
 
             <Card>
               <CardContent className="space-y-4 p-4 sm:p-5">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold">
                       Your Name (Optional)
@@ -487,7 +545,24 @@ export function PrintWizard() {
                     <Input
                       placeholder="e.g. Rahul"
                       value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
+                      onChange={(e) => {
+                        setCustomerName(e.target.value);
+                        localStorage.setItem('expressprint_customer_name', e.target.value);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold">
+                      WhatsApp / Mobile Number
+                    </label>
+                    <Input
+                      type="tel"
+                      placeholder="e.g. +919876543210"
+                      value={customerWhatsapp}
+                      onChange={(e) => {
+                        setCustomerWhatsapp(e.target.value);
+                        localStorage.setItem('expressprint_customer_whatsapp', e.target.value);
+                      }}
                     />
                   </div>
                   <div>

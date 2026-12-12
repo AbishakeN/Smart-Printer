@@ -22,6 +22,7 @@ export function PrintPreviewPanel({
   const [fullscreen, setFullscreen] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(false);
+  const [zoomedFileIds, setZoomedFileIds] = useState<Record<string, boolean>>({});
 
   const handleOpenServerPdf = async () => {
     if (!onGenerateServerPdf) return;
@@ -148,14 +149,26 @@ export function PrintPreviewPanel({
                   <iframe
                     src={url || undefined}
                     title={file.file_name}
-                    className="h-80 w-full rounded-[10px] border border-[var(--color-border)]"
+                    className="h-96 w-full rounded-[10px] border border-[var(--color-border)]"
                   />
                 ) : (
-                  <img
-                    src={url || undefined}
-                    alt={file.file_name}
-                    className="mx-auto max-h-80 rounded-[10px] object-contain"
-                  />
+                  <div
+                    onClick={() =>
+                      setZoomedFileIds((prev) => ({ ...prev, [file.id]: !prev[file.id] }))
+                    }
+                    title="Click to toggle zoom and scroll"
+                    className="max-h-[420px] cursor-zoom-in overflow-auto overscroll-contain rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] p-2 text-center"
+                  >
+                    <img
+                      src={url || undefined}
+                      alt={file.file_name}
+                      className={
+                        zoomedFileIds[file.id]
+                          ? 'mx-auto w-auto max-w-none cursor-zoom-out rounded'
+                          : 'mx-auto max-h-96 w-auto max-w-full rounded object-contain'
+                      }
+                    />
+                  </div>
                 )}
               </div>
             );

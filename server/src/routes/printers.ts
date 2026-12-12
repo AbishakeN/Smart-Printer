@@ -141,12 +141,18 @@ printersRouter.post('/:shopId/:printerId/test-print', requireRole('super_admin',
       ipAddress: req.ip,
     });
 
+    const modeLabels: Record<string, string> = {
+      local_agent: `Test print signal recorded for "${printer.name}". Ensure the local print agent is running to output hardware test page.`,
+      bluetooth: `Bluetooth printer "${printer.name}" verified. Ready for wireless Bluetooth/OS print dispatch.`,
+      wifi: `Wi-Fi printer "${printer.name}" verified. Ready for wireless network print dispatch.`,
+      wifi_direct: `Wi-Fi Direct printer "${printer.name}" verified. Ready for direct wireless print dispatch.`,
+    };
+
     res.json({
       ok: true,
       message:
-        printer.connection_type === 'local_agent'
-          ? `Test print signal recorded for "${printer.name}". Ensure the local print agent is running to output hardware test page.`
-          : `Printer "${printer.name}" verified. Ready for approved job dispatch.`,
+        modeLabels[printer.connection_type] ??
+        `Printer "${printer.name}" verified. Ready for approved job dispatch.`,
     });
   } catch (err) {
     next(err);
@@ -203,9 +209,10 @@ printersRouter.post('/dispatch/:jobId', requireRole('super_admin', 'admin', 'sta
       .single();
     if (!printer) throw new AppError('Selected printer not found for this shop', 404);
 
-    // Determine queue status: local_agent stays 'queued' until agent picks it up; browser/virtual moves to 'printing'
-    const initialQueueStatus = printer.connection_type === 'local_agent' ? 'queued' : 'printing';
-    const nextJobStatus = printer.connection_type === 'local_agent' ? 'queued_for_print' : 'printing';
+    // Determine queue status: local_agent / usb / network_ipp can queue for agent; browser/wireless opens print-ready PDF
+    const usesQueueAgent = printer.connection_type === 'local_agent';
+    const initialQueueStatus = usesQueueAgent ? 'queued' : 'printing';
+    const nextJobStatus = usesQueueAgent ? 'queued_for_print' : 'printing';
 
     const { data: queueRow, error: qErr } = await supabase
       .from('print_queue')

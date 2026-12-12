@@ -10,6 +10,8 @@ import {
   Edit3,
   Ban,
   ArrowLeft,
+  Download,
+  FileText,
 } from 'lucide-react';
 import {
   JOB_STATUS_META,
@@ -24,7 +26,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge, Card, CardContent, CardHeader, CardTitle, ProgressBar, Skeleton } from '@/components/ui/Primitives';
 import { useRealtimeJob } from '@/hooks/useRealtimeJob';
 import { useToast } from '@/hooks/useToast';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, downloadAuthenticatedFile } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
 
 export function JobTracker() {
@@ -219,6 +221,49 @@ export function JobTracker() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Saved Documents (Download to Files) */}
+        {files.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Saved Documents</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {files.map((f) => (
+                <div
+                  key={f.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-subtle)]/40 px-3 py-2.5 text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <FileText className="h-4 w-4 shrink-0 text-[var(--color-primary)]" />
+                    <span className="truncate font-semibold">{f.file_name}</span>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        await downloadAuthenticatedFile(
+                          `/jobs/${job.id}/files/${f.id}/download`,
+                          f.file_name
+                        );
+                        toast({ title: 'Saved to Files', description: f.file_name, tone: 'success' });
+                      } catch (err) {
+                        toast({
+                          title: 'Download failed',
+                          description: (err as Error).message,
+                          tone: 'error',
+                        });
+                      }
+                    }}
+                  >
+                    <Download className="h-3.5 w-3.5" /> Save to Files
+                  </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
 
         {/* Live Status Timeline */}
         <Card>

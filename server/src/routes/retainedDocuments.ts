@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { reprintDocumentSchema } from '@smartprint/shared';
 import { requireCustomerOrOperator } from '../middleware/auth.js';
 import {
+  downloadRetainedDocument,
   getUserRetainedDocuments,
   reprintRetainedDocument,
 } from '../services/retentionService.js';
@@ -18,6 +19,24 @@ retainedDocumentsRouter.get('/', requireCustomerOrOperator, async (req, res, nex
       shopId,
     });
     res.json({ documents });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Download an active retained document to device Files
+retainedDocumentsRouter.get('/:id/download', requireCustomerOrOperator, async (req, res, next) => {
+  try {
+    const retainedDocId = String(req.params.id);
+    const { buffer, filename, mimeType } = await downloadRetainedDocument({
+      retainedDocId,
+      authUser: req.authUser,
+      guestSessionId: req.guestSessionId,
+    });
+    const safeFileName = filename.replace(/["\r\n]/g, '_');
+    res.setHeader('Content-Type', mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+    res.send(buffer);
   } catch (err) {
     next(err);
   }

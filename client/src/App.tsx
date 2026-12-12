@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
@@ -10,24 +10,31 @@ import { CustomerLanding } from '@/pages/customer/CustomerLanding';
 import { PrintWizard } from '@/pages/customer/PrintWizard';
 import { JobTracker } from '@/pages/customer/JobTracker';
 import { CustomerHelp } from '@/pages/customer/CustomerHelp';
-import { AdminLogin } from '@/pages/admin/AdminLogin';
-import { AdminDashboard } from '@/pages/admin/AdminDashboard';
-import { JobReviewDetail } from '@/pages/admin/JobReviewDetail';
-import { PrintQueuePage } from '@/pages/admin/PrintQueuePage';
-import { PrintersPage } from '@/pages/admin/PrintersPage';
-import { QrManagementPage } from '@/pages/admin/QrManagementPage';
-import { ServicesConfigPage } from '@/pages/admin/ServicesConfigPage';
-import { UsersStaffPage } from '@/pages/admin/UsersStaffPage';
-import { ReportsPage } from '@/pages/admin/ReportsPage';
-import { SettingsPage } from '@/pages/admin/SettingsPage';
-import { SuperAdminPanel } from '@/pages/admin/SuperAdminPanel';
-import { AdminSubscriptionsPage } from '@/pages/admin/AdminSubscriptionsPage';
-import { AdminRetentionPage } from '@/pages/admin/AdminRetentionPage';
-import { PricingPage } from '@/pages/PricingPage';
-import { SubscriptionDashboardPage } from '@/pages/SubscriptionDashboardPage';
-import { ProWorkspacePage } from '@/pages/ProWorkspacePage';
-import { AccountLoginPage } from '@/pages/AccountLoginPage';
 import { useSubscription } from '@/hooks/useSubscription';
+
+const AdminLogin = lazy(() => import('@/pages/admin/AdminLogin').then((m) => ({ default: m.AdminLogin })));
+const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const JobReviewDetail = lazy(() => import('@/pages/admin/JobReviewDetail').then((m) => ({ default: m.JobReviewDetail })));
+const PrintQueuePage = lazy(() => import('@/pages/admin/PrintQueuePage').then((m) => ({ default: m.PrintQueuePage })));
+const PrintersPage = lazy(() => import('@/pages/admin/PrintersPage').then((m) => ({ default: m.PrintersPage })));
+const QrManagementPage = lazy(() => import('@/pages/admin/QrManagementPage').then((m) => ({ default: m.QrManagementPage })));
+const ServicesConfigPage = lazy(() => import('@/pages/admin/ServicesConfigPage').then((m) => ({ default: m.ServicesConfigPage })));
+const UsersStaffPage = lazy(() => import('@/pages/admin/UsersStaffPage').then((m) => ({ default: m.UsersStaffPage })));
+const ReportsPage = lazy(() => import('@/pages/admin/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SettingsPage = lazy(() => import('@/pages/admin/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const SuperAdminPanel = lazy(() => import('@/pages/admin/SuperAdminPanel').then((m) => ({ default: m.SuperAdminPanel })));
+const AdminSubscriptionsPage = lazy(() =>
+  import('@/pages/admin/AdminSubscriptionsPage').then((m) => ({ default: m.AdminSubscriptionsPage }))
+);
+const AdminRetentionPage = lazy(() =>
+  import('@/pages/admin/AdminRetentionPage').then((m) => ({ default: m.AdminRetentionPage }))
+);
+const PricingPage = lazy(() => import('@/pages/PricingPage').then((m) => ({ default: m.PricingPage })));
+const SubscriptionDashboardPage = lazy(() =>
+  import('@/pages/SubscriptionDashboardPage').then((m) => ({ default: m.SubscriptionDashboardPage }))
+);
+const ProWorkspacePage = lazy(() => import('@/pages/ProWorkspacePage').then((m) => ({ default: m.ProWorkspacePage })));
+const AccountLoginPage = lazy(() => import('@/pages/AccountLoginPage').then((m) => ({ default: m.AccountLoginPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -104,6 +111,13 @@ export function App() {
           <AuthProvider>
             <ToastProvider>
               <BrowserRouter>
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-screen items-center justify-center text-sm text-[var(--color-text-secondary)]">
+                      Loading Express Print...
+                    </div>
+                  }
+                >
             <Routes>
               {/* First screen at the shop: Large QR display */}
               <Route path="/" element={<ShopDisplayKiosk />} />
@@ -260,6 +274,7 @@ export function App() {
                 }
               />
             </Routes>
+                </Suspense>
               </BrowserRouter>
             </ToastProvider>
           </AuthProvider>

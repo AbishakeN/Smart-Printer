@@ -50,7 +50,9 @@ export function PerspectiveCornerTool({
       onPointerMove={handlePointerMove}
       onPointerUp={() => setDragging(null)}
       onPointerCancel={() => setDragging(null)}
-      className="relative mx-auto inline-block max-h-[440px] select-none overflow-hidden rounded-[12px] border border-[var(--color-border)] bg-slate-950 touch-none"
+      className={`relative mx-auto inline-block max-h-[480px] select-none overflow-hidden rounded-[12px] border border-[var(--color-border)] bg-slate-950 ${
+        dragging ? 'touch-none' : 'touch-pan-y'
+      }`}
     >
       <img
         src={imageUrl}
@@ -100,7 +102,7 @@ export function PerspectiveCornerTool({
             top: `${h.pt.y * 100}%`,
           }}
           title={`Drag ${h.label} corner`}
-          className="absolute flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-2 border-white bg-[var(--color-primary)] text-[10px] font-bold text-white shadow-lg ring-2 ring-[var(--color-primary)]/40 transition-transform active:scale-110 active:cursor-grabbing"
+          className="touch-none absolute flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-2 border-white bg-[var(--color-primary)] text-[10px] font-bold text-white shadow-lg ring-2 ring-[var(--color-primary)]/40 transition-transform active:scale-110 active:cursor-grabbing"
         >
           {h.label}
         </button>

@@ -158,20 +158,31 @@ export async function processUploadedDocument(
     }
   }
 
-  // 2. Raster images via Sharp
+  // 2. Raster images via Sharp (fast single-pipeline normalize + resize bound for speedy uploads)
   if (['jpg', 'jpeg', 'png', 'webp', 'tiff', 'tif', 'heic'].includes(lowerExt)) {
     try {
-      const image = sharp(buffer).rotate(); // auto-apply EXIF orientation
-      const meta = await image.metadata();
-      const pngBuffer = await image.png({ quality: 95 }).toBuffer();
-      const normalizedMeta = await sharp(pngBuffer).metadata();
+      const rotated = sharp(buffer).rotate(); // auto-apply EXIF orientation
+      const meta = await rotated.metadata();
+      const usePng = Boolean(meta.hasAlpha && lowerExt !== 'jpg' && lowerExt !== 'jpeg' && lowerExt !== 'heic');
+
+      const pipeline = rotated.resize({
+        width: 3000,
+        height: 3000,
+        fit: 'inside',
+        withoutEnlargement: true,
+      });
+
+      const { data: processedBuffer, info } = usePng
+        ? await pipeline.png({ compressionLevel: 4 }).toBuffer({ resolveWithObject: true })
+        : await pipeline.jpeg({ quality: 90 }).toBuffer({ resolveWithObject: true });
+
       return {
-        processedBuffer: pngBuffer,
-        processedMime: 'image/png',
-        processedExt: 'png',
+        processedBuffer,
+        processedMime: usePng ? 'image/png' : 'image/jpeg',
+        processedExt: usePng ? 'png' : 'jpg',
         pageCount: 1,
-        widthPx: normalizedMeta.width ?? meta.width ?? 1200,
-        heightPx: normalizedMeta.height ?? meta.height ?? 1600,
+        widthPx: info.width || meta.width || 1200,
+        heightPx: info.height || meta.height || 1600,
         conversionMethod: lowerExt === 'heic' ? 'sharp_heic' : 'sharp_image',
       };
     } catch {

@@ -50,6 +50,7 @@ export function DocumentEditor({
   const [zoom, setZoom] = useState(1);
   const [showFineTune, setShowFineTune] = useState(!simpleMode);
   const [sourceImg, setSourceImg] = useState<HTMLImageElement | null>(null);
+  const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | null>(null);
   const [detectionInfo, setDetectionInfo] = useState<string>('');
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -83,11 +84,12 @@ export function DocumentEditor({
 
   useEffect(() => {
     if (!sourceImg || mode !== 'preview' || !previewCanvasRef.current) return;
-    const rendered = renderEditedDocumentCanvas(sourceImg, settings, 600);
+    const rendered = renderEditedDocumentCanvas(sourceImg, settings, 800);
     const target = previewCanvasRef.current;
     target.width = rendered.width;
     target.height = rendered.height;
     target.getContext('2d')!.drawImage(rendered, 0, 0);
+    setPreviewSize({ width: rendered.width, height: rendered.height });
   }, [sourceImg, settings, mode]);
 
   const commitChange = (next: EditSettings) => {
@@ -208,23 +210,19 @@ export function DocumentEditor({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {!simpleMode && (
-            <>
-              <Button type="button" variant="ghost" size="icon" onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}>
-                <ZoomOut className="h-4 w-4" />
-              </Button>
-              <span className="min-w-[44px] text-center text-xs font-semibold text-slate-700">
-                {Math.round(zoom * 100)}%
-              </span>
-              <Button type="button" variant="ghost" size="icon" onClick={() => setZoom((z) => Math.min(2.5, z + 0.25))}>
-                <ZoomIn className="h-4 w-4" />
-              </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setZoom(1)}>
-                <Maximize className="h-4 w-4" /> Fit
-              </Button>
-            </>
-          )}
+        <div className="flex items-center gap-1">
+          <Button type="button" variant="ghost" size="icon" title="Zoom Out" onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}>
+            <ZoomOut className="h-4 w-4" />
+          </Button>
+          <span className="min-w-[44px] text-center text-xs font-semibold text-[var(--color-text-secondary)]">
+            {Math.round(zoom * 100)}%
+          </span>
+          <Button type="button" variant="ghost" size="icon" title="Zoom In" onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}>
+            <ZoomIn className="h-4 w-4" />
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setZoom(1)}>
+            <Maximize className="h-4 w-4" /> Fit
+          </Button>
           <Button type="button" variant="ghost" size="sm" onClick={handleReset}>
             <RefreshCw className="h-4 w-4" /> Reset
           </Button>
@@ -240,11 +238,13 @@ export function DocumentEditor({
 
       {/* Main Canvas + Controls */}
       <div className="grid gap-4 lg:grid-cols-[1fr_290px]">
-        <div className="checker-bg flex min-h-[300px] items-center justify-center overflow-auto rounded-[14px] border border-[var(--color-border)] p-4">
+        <div className="checker-bg max-h-[68vh] min-h-[300px] overflow-auto overscroll-contain rounded-[14px] border border-[var(--color-border)] p-4">
           {!sourceImg ? (
-            <p className="text-sm text-slate-500">Loading document preview...</p>
+            <div className="flex min-h-[260px] items-center justify-center">
+              <p className="text-sm text-[var(--color-text-secondary)]">Loading document preview...</p>
+            </div>
           ) : mode === 'corners' && settings.corners ? (
-            <div className="space-y-2 text-center">
+            <div className="mx-auto flex flex-col items-center space-y-2 text-center">
               <PerspectiveCornerTool
                 imageUrl={originalUrl}
                 corners={settings.corners}
@@ -265,10 +265,24 @@ export function DocumentEditor({
               </p>
             </div>
           ) : (
-            <div style={{ transform: `scale(${zoom})`, transformOrigin: 'center' }} className="transition-transform">
+            <div className="mx-auto w-fit min-w-full text-center">
               <canvas
                 ref={previewCanvasRef}
-                className="max-h-[400px] w-auto max-w-full rounded-lg shadow-md"
+                style={
+                  zoom === 1 || !previewSize
+                    ? undefined
+                    : {
+                        width: `${Math.round(previewSize.width * zoom * 0.72)}px`,
+                        height: 'auto',
+                        maxWidth: 'none',
+                        maxHeight: 'none',
+                      }
+                }
+                className={
+                  zoom === 1
+                    ? 'mx-auto max-h-[58vh] w-auto max-w-full rounded-lg shadow-md'
+                    : 'mx-auto rounded-lg shadow-md'
+                }
               />
             </div>
           )}

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Camera, Upload, Scissors, Sliders } from 'lucide-react';
+import { Camera, Download, Upload, Scissors, Sliders } from 'lucide-react';
 import type { IdCardPreset, PrintJobFile, PrintSettings } from '@smartprint/shared';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Primitives';
-import { apiFetch, uploadFilesWithProgress } from '@/lib/api';
+import { apiFetch, downloadAuthenticatedFile, uploadFilesWithProgress } from '@/lib/api';
 import { useToast } from '@/hooks/useToast';
 import { CameraScannerModal } from './CameraScannerModal';
 
@@ -12,6 +12,7 @@ export function IdCardWorkflow({
   files,
   printSettings,
   requireBackSide,
+  whatsappNumber,
   onFilesUpdated,
   onSettingsChange,
   onEditFile,
@@ -20,6 +21,7 @@ export function IdCardWorkflow({
   files: PrintJobFile[];
   printSettings: PrintSettings;
   requireBackSide: boolean;
+  whatsappNumber?: string;
   onFilesUpdated: () => Promise<void>;
   onSettingsChange: (next: PrintSettings) => void;
   onEditFile: (file: PrintJobFile) => void;
@@ -38,7 +40,7 @@ export function IdCardWorkflow({
       for (const oldFile of existing) {
         await apiFetch(`/jobs/${jobId}/files/${oldFile.id}`, { method: 'DELETE' });
       }
-      await uploadFilesWithProgress(jobId, [file], side, () => {});
+      await uploadFilesWithProgress(jobId, [file], side, () => {}, { whatsappNumber });
       await onFilesUpdated();
     } catch (err) {
       toast({
@@ -70,6 +72,11 @@ export function IdCardWorkflow({
           onUpload={(f) => handleSideUpload('front', f)}
           onOpenCamera={() => setCameraSide('front')}
           onEdit={frontFile ? () => onEditFile(frontFile) : undefined}
+          onDownload={
+            frontFile
+              ? () => downloadAuthenticatedFile(`/jobs/${jobId}/files/${frontFile.id}/download`, frontFile.file_name)
+              : undefined
+          }
         />
         {requireBackSide && (
           <SideCard
@@ -80,6 +87,11 @@ export function IdCardWorkflow({
             onUpload={(f) => handleSideUpload('back', f)}
             onOpenCamera={() => setCameraSide('back')}
             onEdit={backFile ? () => onEditFile(backFile) : undefined}
+            onDownload={
+              backFile
+                ? () => downloadAuthenticatedFile(`/jobs/${jobId}/files/${backFile.id}/download`, backFile.file_name)
+                : undefined
+            }
           />
         )}
       </div>
@@ -215,6 +227,7 @@ function SideCard({
   onUpload,
   onOpenCamera,
   onEdit,
+  onDownload,
 }: {
   title: string;
   side: 'front' | 'back';
@@ -223,17 +236,25 @@ function SideCard({
   onUpload: (file: File) => void;
   onOpenCamera: () => void;
   onEdit?: () => void;
+  onDownload?: () => void;
 }) {
   const preview = file?.signed_processed_url || file?.signed_original_url;
   return (
     <div className="rounded-[14px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-semibold">{title}</span>
-        {file && onEdit && (
-          <Button type="button" variant="secondary" size="sm" onClick={onEdit}>
-            <Sliders className="h-3.5 w-3.5" /> Crop & Enhance
-          </Button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {file && onDownload && (
+            <Button type="button" variant="outline" size="sm" onClick={onDownload}>
+              <Download className="h-3.5 w-3.5" /> Save to Files
+            </Button>
+          )}
+          {file && onEdit && (
+            <Button type="button" variant="secondary" size="sm" onClick={onEdit}>
+              <Sliders className="h-3.5 w-3.5" /> Crop & Enhance
+            </Button>
+          )}
+        </div>
       </div>
 
       {preview ? (

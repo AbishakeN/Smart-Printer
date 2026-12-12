@@ -10,11 +10,12 @@ import {
   AlertTriangle,
   Eye,
   X,
+  Download,
 } from 'lucide-react';
 import { ALL_SUPPORTED_EXTENSIONS, type PrintJobFile } from '@smartprint/shared';
 import { Button } from '@/components/ui/Button';
 import { Badge, ProgressBar } from '@/components/ui/Primitives';
-import { uploadFilesWithProgress } from '@/lib/api';
+import { downloadAuthenticatedFile, uploadFilesWithProgress } from '@/lib/api';
 import { renderPdfPages, type PdfPagePreview } from '@/lib/pdfClient';
 import { formatBytes } from '@/lib/utils';
 import { CameraScannerModal } from './CameraScannerModal';
@@ -24,6 +25,7 @@ export function UniversalUploader({
   files,
   side = 'single',
   maxSizeMb = 50,
+  whatsappNumber,
   onFilesUpdated,
   onReorder,
   onDeleteFile,
@@ -33,6 +35,7 @@ export function UniversalUploader({
   files: PrintJobFile[];
   side?: 'front' | 'back' | 'single';
   maxSizeMb?: number;
+  whatsappNumber?: string;
   onFilesUpdated: () => Promise<void>;
   onReorder: (orderedIds: string[]) => Promise<void>;
   onDeleteFile: (fileId: string) => Promise<void>;
@@ -81,7 +84,10 @@ export function UniversalUploader({
     setProgress(0);
 
     try {
-      await uploadFilesWithProgress(jobId, selected, side, setProgress, controller.signal);
+      await uploadFilesWithProgress(jobId, selected, side, setProgress, {
+        signal: controller.signal,
+        whatsappNumber,
+      });
       await onFilesUpdated();
     } catch (err) {
       const e = err as Error;
@@ -296,6 +302,24 @@ export function UniversalUploader({
                       Edge Cut & Edit
                     </Button>
                   )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    title="Save document to your device Files"
+                    onClick={async () => {
+                      try {
+                        await downloadAuthenticatedFile(
+                          `/jobs/${jobId}/files/${file.id}/download`,
+                          file.file_name
+                        );
+                      } catch (err) {
+                        setErrorMsg((err as Error).message);
+                      }
+                    }}
+                  >
+                    <Download className="h-3.5 w-3.5" /> Save to Files
+                  </Button>
                   <Button
                     type="button"
                     variant="ghost"

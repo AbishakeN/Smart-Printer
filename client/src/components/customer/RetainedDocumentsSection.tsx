@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
   Clock,
+  Download,
   FileText,
   MessageSquare,
   Printer,
@@ -18,7 +19,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Input, Skeleton } from '@/components/ui/Primitives';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
-import { apiFetch, getStoredGuestSessionId } from '@/lib/api';
+import { apiFetch, downloadAuthenticatedFile, getStoredGuestSessionId } from '@/lib/api';
 import { formatBytes } from '@/lib/utils';
 
 function formatShortDate(iso: string): string {
@@ -40,6 +41,7 @@ export function RetainedDocumentsSection({ shopId = 'zeony-main' }: { shopId?: s
   const guestSession = getStoredGuestSessionId();
 
   const [reprintingId, setReprintingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [waNumber, setWaNumber] = useState('');
   const [waOptIn, setWaOptIn] = useState(false);
   const [savingWa, setSavingWa] = useState(false);
@@ -86,6 +88,22 @@ export function RetainedDocumentsSection({ shopId = 'zeony-main' }: { shopId?: s
       });
     } finally {
       setSavingWa(false);
+    }
+  };
+
+  const handleSaveToFiles = async (doc: RetainedDocument) => {
+    if (!doc.reprint_eligible) return;
+    setDownloadingId(doc.id);
+    try {
+      await downloadAuthenticatedFile(
+        `/retained-documents/${encodeURIComponent(doc.id)}/download`,
+        doc.original_filename
+      );
+      toast({ title: 'Saved to Files', description: doc.original_filename, tone: 'success' });
+    } catch (err) {
+      toast({ title: 'Download failed', description: (err as Error).message, tone: 'error' });
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -226,18 +244,29 @@ export function RetainedDocumentsSection({ shopId = 'zeony-main' }: { shopId?: s
                       </div>
                     </div>
 
-                    <Button
-                      size="sm"
-                      disabled={!doc.reprint_eligible || reprintingId === doc.id}
-                      onClick={() => void handleReprint(doc)}
-                    >
-                      <Printer className="h-3.5 w-3.5" />
-                      {reprintingId === doc.id
-                        ? 'Preparing...'
-                        : doc.reprint_eligible
-                        ? 'Reprint'
-                        : 'Expired'}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!doc.reprint_eligible || downloadingId === doc.id}
+                        onClick={() => void handleSaveToFiles(doc)}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {downloadingId === doc.id ? 'Saving...' : 'Save to Files'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={!doc.reprint_eligible || reprintingId === doc.id}
+                        onClick={() => void handleReprint(doc)}
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        {reprintingId === doc.id
+                          ? 'Preparing...'
+                          : doc.reprint_eligible
+                          ? 'Reprint'
+                          : 'Expired'}
+                      </Button>
+                    </div>
                   </div>
                 );
               })}

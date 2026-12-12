@@ -137,8 +137,10 @@ describe('30-Day Document Retention, Reprint Workflow & WhatsApp Cloud API', () 
     const uploadRes = await request(app)
       .post(`/api/jobs/${jobId}/files`)
       .set('Authorization', `Bearer ${user1Token}`)
+      .field('whatsappNumber', '9876543210')
       .attach('files', pngBuf, 'college-marksheet.png');
     expect(uploadRes.status).toBe(201);
+    const uploadedFileId = uploadRes.body.files[0].id as string;
 
     // 2. Check 30-day expiry calculation & WhatsApp Graph API call
     const listRes = await request(app)
@@ -157,6 +159,31 @@ describe('30-Day Document Retention, Reprint Workflow & WhatsApp Cloud API', () 
       (new Date(retained.expires_at).getTime() - new Date(retained.uploaded_at).getTime()) /
       (86400 * 1000);
     expect(Math.round(diffDays)).toBe(30);
+
+    // Admin overview pre-fills uploaded WhatsApp number (+919876543210)
+    const preSendAdmin = await request(app)
+      .get('/api/admin/retention')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(preSendAdmin.status).toBe(200);
+    const preDoc = preSendAdmin.body.documents.find((d: { id: string }) => d.id === retained.id);
+    expect(preDoc?.user_whatsapp_number).toBe('+919876543210');
+
+    // Authorized Save to Files (download retained document + job file)
+    const dlRetained = await request(app)
+      .get(`/api/retained-documents/${retained.id}/download`)
+      .set('Authorization', `Bearer ${user1Token}`);
+    expect(dlRetained.status).toBe(200);
+    expect(String(dlRetained.headers['content-disposition'])).toContain('college-marksheet.png');
+
+    const dlJobFile = await request(app)
+      .get(`/api/jobs/${jobId}/files/${uploadedFileId}/download`)
+      .set('Authorization', `Bearer ${user1Token}`);
+    expect(dlJobFile.status).toBe(200);
+
+    const unauthDl = await request(app)
+      .get(`/api/retained-documents/${retained.id}/download`)
+      .set('Authorization', `Bearer ${user2Token}`);
+    expect(unauthDl.status).toBe(403);
 
     // No auto-send on upload — manual Send button triggers WhatsApp
     expect(sentCalls).toBe(0);
@@ -379,5 +406,53 @@ describe('30-Day Document Retention, Reprint Workflow & WhatsApp Cloud API', () 
       .set('Authorization', `Bearer ${adminToken}`);
     expect(retryRes.status).toBe(200);
     expect(retryRes.body.succeeded).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports adding Bluetooth and Wi-Fi wireless printers', async () => {
+    const btRes = await request(app)
+      .post(`/api/printers/${shopId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Thermal Counter BT',
+        model: 'Epson TM-P20II',
+        connection_type: 'bluetooth',
+        system_printer_name: 'TM-P20II-BT',
+        default_paper_size: 'A4',
+        is_default: false,
+        status: 'online',
+        capabilities: {
+          paperSizes: ['A4', 'A5'],
+          supportsColour: false,
+          supportsDuplex: false,
+          supportsBorderless: false,
+          supportedFormats: ['pdf', 'png', 'jpg'],
+          maxDpi: 600,
+        },
+      });
+    expect(btRes.status).toBe(201);
+    expect(btRes.body.printer.connection_type).toBe('bluetooth');
+
+    const wifiRes = await request(app)
+      .post(`/api/printers/${shopId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Canon Wireless Shop',
+        model: 'Canon PIXMA G3020',
+        connection_type: 'wifi',
+        system_printer_name: '192.168.1.50',
+        default_paper_size: 'A4',
+        is_default: false,
+        status: 'online',
+        capabilities: {
+          paperSizes: ['A4', 'PHOTO_4X6'],
+          supportsColour: true,
+          supportsDuplex: true,
+          supportsBorderless: true,
+          supportedFormats: ['pdf', 'png', 'jpg'],
+          maxDpi: 1200,
+        },
+      });
+    expect(wifiRes.status).toBe(201);
+    expect(wifiRes.body.printer.connection_type).toBe('wifi');
   });
 });

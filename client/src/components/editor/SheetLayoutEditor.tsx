@@ -181,14 +181,16 @@ export function SheetLayoutEditor({
       )}
 
       {/* Visual Paper Canvas */}
-      <div className="checker-bg flex flex-col items-center justify-center overflow-x-auto rounded-[14px] border border-[var(--color-border)] p-4 sm:p-6">
+      <div className="checker-bg max-h-[72vh] overflow-auto rounded-[14px] border border-[var(--color-border)] p-4 sm:p-6">
         <div
           ref={sheetRef}
           onPointerMove={handlePointerMove}
           onPointerUp={() => setDragState(null)}
           onPointerCancel={() => setDragState(null)}
           style={{ width: `${widthPx}px`, height: `${heightPx}px` }}
-          className="relative shrink-0 bg-white shadow-xl ring-1 ring-slate-300 touch-none"
+          className={`relative mx-auto shrink-0 bg-white shadow-xl ring-1 ring-slate-300 ${
+            !readOnly && dragState ? 'touch-none' : ''
+          }`}
         >
           {/* Printable Margin Guide */}
           <div
@@ -232,7 +234,7 @@ export function SheetLayoutEditor({
                   zIndex: item.zIndex,
                 }}
                 className={`absolute flex items-center justify-center overflow-hidden bg-slate-50 transition-shadow ${
-                  !readOnly ? 'cursor-move' : ''
+                  !readOnly ? 'cursor-move touch-none' : ''
                 } ${
                   isSelected && !readOnly
                     ? 'ring-2 ring-[var(--color-primary)] shadow-md'

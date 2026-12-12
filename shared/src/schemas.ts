@@ -133,6 +133,7 @@ export const createJobSchema = z.object({
   shopId: z.string().uuid(),
   serviceType: serviceTypeSchema,
   customerName: z.string().trim().max(100).optional(),
+  customerWhatsapp: z.string().trim().max(30).optional(),
   customerNote: z.string().trim().max(500).optional(),
 });
 
@@ -141,6 +142,7 @@ export const updateJobConfigSchema = z.object({
   printSettings: printSettingsSchema.optional(),
   layoutSettings: layoutSettingsSchema.optional(),
   customerName: z.string().trim().max(100).optional(),
+  customerWhatsapp: z.string().trim().max(30).optional(),
   customerNote: z.string().trim().max(500).optional(),
 });
 
@@ -149,10 +151,20 @@ export const approvalDecisionSchema = z.object({
   notes: z.string().trim().max(1000).optional(),
 });
 
+export const printerConnectionTypeSchema = z.enum([
+  'usb',
+  'network_ipp',
+  'local_agent',
+  'virtual_pdf',
+  'wifi',
+  'wifi_direct',
+  'bluetooth',
+]);
+
 export const printerSchema = z.object({
   name: z.string().trim().min(2).max(120),
   model: z.string().trim().min(1).max(120),
-  connection_type: z.enum(['usb', 'network_ipp', 'local_agent', 'virtual_pdf']),
+  connection_type: printerConnectionTypeSchema,
   system_printer_name: z.string().trim().max(200).nullable().optional(),
   default_paper_size: z.enum([
     'A4',

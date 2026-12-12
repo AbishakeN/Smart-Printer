@@ -214,12 +214,21 @@ export interface PrinterCapabilities {
   maxDpi: number;
 }
 
+export type PrinterConnectionType =
+  | 'usb'
+  | 'network_ipp'
+  | 'local_agent'
+  | 'virtual_pdf'
+  | 'wifi'
+  | 'wifi_direct'
+  | 'bluetooth';
+
 export interface Printer {
   id: string;
   shop_id: string;
   name: string;
   model: string;
-  connection_type: 'usb' | 'network_ipp' | 'local_agent' | 'virtual_pdf';
+  connection_type: PrinterConnectionType;
   system_printer_name: string | null;
   capabilities: PrinterCapabilities;
   default_paper_size: PaperSize;
@@ -252,6 +261,7 @@ export interface PrintJob {
   customer_id: string | null;
   customer_session_id: string;
   customer_name: string | null;
+  customer_whatsapp?: string | null;
   customer_note: string | null;
   status: JobStatus;
   service_type: ServiceType;
@@ -422,6 +432,7 @@ export interface RetainedDocument {
   user_id: string | null;
   customer_session_id: string;
   user_display_name: string | null;
+  customer_whatsapp?: string | null;
   original_filename: string;
   file_type: string;
   mime_type: string;

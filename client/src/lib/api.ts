@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { prepareFileForFastUpload } from './fastUpload';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '/api';
 const GUEST_TOKEN_KEY = 'smartprint_guest_token';
@@ -95,53 +96,73 @@ export function uploadFilesWithProgress(
   files: File[],
   side: 'front' | 'back' | 'single',
   onProgress: (percent: number) => void,
-  signal?: AbortSignal
+  signalOrOptions?: AbortSignal | { signal?: AbortSignal; whatsappNumber?: string }
 ): Promise<{ files: unknown[] }> {
+  const signal =
+    signalOrOptions && 'aborted' in signalOrOptions ? signalOrOptions : signalOrOptions?.signal;
+  const whatsappNumber =
+    signalOrOptions && !('aborted' in signalOrOptions) ? signalOrOptions.whatsappNumber : undefined;
+
   return new Promise(async (resolve, reject) => {
-    const guestToken = await ensureGuestSessionToken();
-    const accessToken = await getAccessToken();
-    const formData = new FormData();
-    formData.append('side', side);
-    for (const f of files) {
-      formData.append('files', f);
-    }
-
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${API_BASE}/jobs/${jobId}/files`);
-    xhr.setRequestHeader('x-guest-session', guestToken);
-    if (accessToken) {
-      xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
-    }
-
-    xhr.upload.onprogress = (evt) => {
-      if (evt.lengthComputable) {
-        onProgress(Math.round((evt.loaded / evt.total) * 100));
+    try {
+      const [guestToken, accessToken, optimizedFiles] = await Promise.all([
+        ensureGuestSessionToken(),
+        getAccessToken(),
+        Promise.all(files.map(prepareFileForFastUpload)),
+      ]);
+      if (signal?.aborted) {
+        reject(new Error('Upload cancelled'));
+        return;
       }
-    };
 
-    xhr.onload = () => {
-      try {
-        const parsed = JSON.parse(xhr.responseText);
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(parsed);
-        } else {
-          const err = new Error(parsed.error || 'Upload failed') as Error & { code?: string };
-          err.code = parsed.code;
-          reject(err);
+      const formData = new FormData();
+      formData.append('side', side);
+      if (whatsappNumber?.trim()) {
+        formData.append('whatsappNumber', whatsappNumber.trim());
+      }
+      for (const f of optimizedFiles) {
+        formData.append('files', f);
+      }
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE}/jobs/${jobId}/files`);
+      xhr.setRequestHeader('x-guest-session', guestToken);
+      if (accessToken) {
+        xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
+      }
+
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable) {
+          onProgress(Math.round((evt.loaded / evt.total) * 100));
         }
-      } catch {
-        reject(new Error('Invalid server response during upload'));
+      };
+
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText);
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+          } else {
+            const err = new Error(parsed.error || 'Upload failed') as Error & { code?: string };
+            err.code = parsed.code;
+            reject(err);
+          }
+        } catch {
+          reject(new Error('Invalid server response during upload'));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error while uploading file'));
+      xhr.onabort = () => reject(new Error('Upload cancelled'));
+
+      if (signal) {
+        signal.addEventListener('abort', () => xhr.abort(), { once: true });
       }
-    };
 
-    xhr.onerror = () => reject(new Error('Network error while uploading file'));
-    xhr.onabort = () => reject(new Error('Upload cancelled'));
-
-    if (signal) {
-      signal.addEventListener('abort', () => xhr.abort(), { once: true });
+      xhr.send(formData);
+    } catch (err) {
+      reject(err);
     }
-
-    xhr.send(formData);
   });
 }
 

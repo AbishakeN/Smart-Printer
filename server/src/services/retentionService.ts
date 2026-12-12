@@ -39,6 +39,15 @@ export function isRetainedDocumentExpired(doc: Pick<RetainedDocument, 'document_
   return new Date(doc.expires_at).getTime() <= Date.now();
 }
 
+export function normalizeCustomerWhatsapp(raw?: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/[\s\-()]/g, '');
+  if (!cleaned) return null;
+  if (/^[6-9]\d{9}$/.test(cleaned)) return `+91${cleaned}`;
+  if (/^\+?[1-9]\d{7,14}$/.test(cleaned)) return cleaned.startsWith('+') ? cleaned : `+${cleaned}`;
+  return null;
+}
+
 export async function recordUploadedRetainedDocument(params: {
   fileRow: PrintJobFile;
   job: {
@@ -47,6 +56,7 @@ export async function recordUploadedRetainedDocument(params: {
     customer_id: string | null;
     customer_session_id: string;
     customer_name: string | null;
+    customer_whatsapp?: string | null;
   };
   authUser?: AuthUser;
   whatsappNumberOverride?: string;
@@ -58,42 +68,73 @@ export async function recordUploadedRetainedDocument(params: {
   const expiresAt = compute30DayExpiry(uploadedAt);
 
   let recipientName = params.authUser?.name || params.job.customer_name || 'Customer';
+  let profileWhatsapp: string | null = null;
 
   if (params.authUser?.id) {
     const { data: prof } = await supabase
       .from('profiles')
-      .select('name')
+      .select('name, whatsapp_number')
       .eq('id', params.authUser.id)
       .maybeSingle();
     if (prof?.name) {
       recipientName = prof.name as string;
     }
+    if (prof?.whatsapp_number) {
+      profileWhatsapp = prof.whatsapp_number as string;
+    }
   }
 
-  const { data: retained, error } = await supabase
+  const capturedWhatsapp =
+    normalizeCustomerWhatsapp(params.whatsappNumberOverride) ??
+    normalizeCustomerWhatsapp(params.job.customer_whatsapp) ??
+    normalizeCustomerWhatsapp(profileWhatsapp);
+
+  if (params.authUser?.id && capturedWhatsapp && !profileWhatsapp) {
+    try {
+      await supabase
+        .from('profiles')
+        .update({ whatsapp_number: capturedWhatsapp })
+        .eq('id', params.authUser.id);
+    } catch {
+      // Ignore if whatsapp_number column does not exist yet
+    }
+  }
+
+  const basePayload: Record<string, unknown> = {
+    file_id: params.fileRow.id,
+    job_id: params.job.id,
+    shop_id: params.job.shop_id,
+    user_id: params.authUser?.id ?? params.job.customer_id ?? null,
+    customer_session_id: params.job.customer_session_id,
+    user_display_name: recipientName,
+    original_filename: params.fileRow.file_name,
+    file_type: params.fileRow.file_type,
+    mime_type: params.fileRow.mime_type,
+    file_size_bytes: params.fileRow.file_size_bytes,
+    page_count: params.fileRow.page_count,
+    original_storage_path: params.fileRow.original_path,
+    processed_storage_path: params.fileRow.processed_path,
+    uploaded_at: uploadedAt.toISOString(),
+    expires_at: expiresAt.toISOString(),
+    document_status: 'active',
+    deletion_attempts: 0,
+    reprint_count: 0,
+  };
+  const insertWithWa: Record<string, unknown> = capturedWhatsapp
+    ? { ...basePayload, customer_whatsapp: capturedWhatsapp }
+    : basePayload;
+
+  let { data: retained, error } = await supabase
     .from('retained_documents')
-    .insert({
-      file_id: params.fileRow.id,
-      job_id: params.job.id,
-      shop_id: params.job.shop_id,
-      user_id: params.authUser?.id ?? params.job.customer_id ?? null,
-      customer_session_id: params.job.customer_session_id,
-      user_display_name: recipientName,
-      original_filename: params.fileRow.file_name,
-      file_type: params.fileRow.file_type,
-      mime_type: params.fileRow.mime_type,
-      file_size_bytes: params.fileRow.file_size_bytes,
-      page_count: params.fileRow.page_count,
-      original_storage_path: params.fileRow.original_path,
-      processed_storage_path: params.fileRow.processed_path,
-      uploaded_at: uploadedAt.toISOString(),
-      expires_at: expiresAt.toISOString(),
-      document_status: 'active',
-      deletion_attempts: 0,
-      reprint_count: 0,
-    })
+    .insert(insertWithWa)
     .select('*')
     .single();
+
+  if (error && /customer_whatsapp/i.test(error.message)) {
+    const retry = await supabase.from('retained_documents').insert(basePayload).select('*').single();
+    retained = retry.data;
+    error = retry.error;
+  }
 
   if (error || !retained) {
     throw new AppError(error?.message ?? 'Failed to record 30-day document retention', 500);
@@ -334,6 +375,51 @@ export async function getUserRetainedDocuments(params: {
       shop_slug: slugMap.get(d.shop_id),
     };
   });
+}
+
+export async function downloadRetainedDocument(params: {
+  retainedDocId: string;
+  authUser?: AuthUser;
+  guestSessionId?: string;
+}): Promise<{ buffer: Buffer; filename: string; mimeType: string }> {
+  const supabase = getSupabaseAdmin();
+  const { data: docRow } = await supabase
+    .from('retained_documents')
+    .select('*')
+    .eq('id', params.retainedDocId)
+    .maybeSingle();
+
+  if (!docRow) throw new AppError('Retained document not found', 404);
+  const doc = docRow as RetainedDocument;
+
+  const isOperator = Boolean(params.authUser && ['super_admin', 'admin', 'staff'].includes(params.authUser.role));
+  const isOwner =
+    (params.authUser?.id && doc.user_id === params.authUser.id) ||
+    (params.guestSessionId && doc.customer_session_id === params.guestSessionId);
+
+  if (!isOwner && !isOperator) {
+    throw new AppError('You do not have permission to download this document', 403);
+  }
+
+  if (isRetainedDocumentExpired(doc)) {
+    throw new AppError(
+      'This document has passed its 30-day retention period and is no longer available.',
+      410,
+      'DOCUMENT_EXPIRED'
+    );
+  }
+
+  const targetPath = doc.original_storage_path || doc.processed_storage_path;
+  if (!targetPath) {
+    throw new AppError('Document file has already been purged from storage.', 410, 'DOCUMENT_DELETED');
+  }
+
+  const buffer = await downloadPrivateObject(targetPath);
+  return {
+    buffer,
+    filename: doc.original_filename || 'document',
+    mimeType: doc.mime_type || 'application/octet-stream',
+  };
 }
 
 export async function reprintRetainedDocument(params: {
@@ -599,7 +685,11 @@ export async function getAdminRetentionOverview(params: {
         user_name: d.user_display_name || 'Guest Customer',
         remaining_days: rem,
         whatsapp_status: (wa?.delivery_status ?? 'not_sent') as RetainedDocument['whatsapp_status'],
-        user_whatsapp_number: (d.user_id ? phoneByUser.get(d.user_id) : null) ?? wa?.whatsapp_number ?? null,
+        user_whatsapp_number:
+          d.customer_whatsapp ||
+          (d.user_id ? phoneByUser.get(d.user_id) ?? null : null) ||
+          wa?.whatsapp_number ||
+          null,
       };
     })
     .filter((d) => {

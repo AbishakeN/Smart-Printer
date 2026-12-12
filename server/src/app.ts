@@ -1,3 +1,4 @@
+import zlib from 'node:zlib';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -59,6 +60,30 @@ export function createApp() {
     })
   );
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use((req, res, next) => {
+    const accept = String(req.headers['accept-encoding'] || '');
+    if (!accept.includes('gzip')) {
+      next();
+      return;
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      try {
+        const serialized = JSON.stringify(body);
+        if (serialized.length > 1024 && !res.headersSent) {
+          const compressed = zlib.gzipSync(serialized);
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          return res.send(compressed);
+        }
+      } catch {
+        // Fallback to uncompressed JSON response
+      }
+      return origJson(body);
+    }) as typeof res.json;
+    next();
+  });
   app.use(generalLimiter);
   app.use(attachIdentity);
 
