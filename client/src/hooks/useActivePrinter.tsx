@@ -32,7 +32,7 @@ export function ActivePrinterProvider({ children }: { children: React.ReactNode 
   }, []);
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['printers', shopId],
+    queryKey: ['printers', shopId, user?.id ?? null],
     queryFn: () => apiFetch<{ printers: Printer[] }>(`/printers/${shopId}`),
     enabled: Boolean(shopId && ['super_admin', 'admin', 'staff'].includes(user?.role || '')),
     refetchInterval: 12000,

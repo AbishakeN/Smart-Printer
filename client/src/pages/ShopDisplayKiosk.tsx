@@ -168,15 +168,14 @@ export function ShopDisplayKiosk() {
               </div>
             ) : error || !qr ? (
               <div className="space-y-4 py-8">
-                <QrCode className="mx-auto h-16 w-16 text-[var(--color-text-secondary)]" />
-                <p className="text-base font-semibold">Shop QR Ready After Setup</p>
+                <QrCode className="mx-auto h-16 w-16 text-[var(--color-primary)]" />
+                <p className="text-base font-semibold">Shop QR Station Pending Activation</p>
                 <p className="text-xs text-[var(--color-text-secondary)]">
-                  Configure your database in <code>.env</code> and run{' '}
-                  <code>npm run bootstrap:admin</code> to generate your live shop QR code.
+                  Ask your shop administrator to sign in and activate the counter QR code.
                 </p>
                 <Link to="/admin/login" className="inline-block">
                   <Button variant="secondary" size="sm">
-                    Go to Admin Setup
+                    Shop Admin Sign In
                   </Button>
                 </Link>
               </div>

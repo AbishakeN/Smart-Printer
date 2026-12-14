@@ -67,7 +67,7 @@ export function AccountLoginPage() {
       </div>
 
       <Card className="w-full max-w-md overflow-hidden">
-        <div className="h-1.5 w-full bg-gradient-to-r from-[#2563EB] to-[#0EA5E9]" />
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#FB923C] to-[#EA580C]" />
         <CardHeader className="space-y-2 pb-4 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[12px] bg-[var(--color-primary)] text-white shadow-sm">
             <Printer className="h-6 w-6" />

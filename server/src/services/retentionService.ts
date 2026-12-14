@@ -16,7 +16,7 @@ import {
 import { env } from '../config/env.js';
 import { resolvePublicAppBaseUrl } from '../config/origin.js';
 import { getSupabaseAdmin } from '../config/supabase.js';
-import type { AuthUser } from '../middleware/auth.js';
+import { assertShopAccess, type AuthUser } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from './auditService.js';
 import { downloadPrivateObject, removePrivateObjects, uploadPrivateObject } from './storageService.js';
@@ -170,6 +170,7 @@ export async function runRetentionCleanupSweep(params?: {
   triggeredBy?: string;
   batchLimit?: number;
   removeFn?: typeof removePrivateObjects;
+  shopId?: string;
 }): Promise<{
   expiredMarked: number;
   deletedDocuments: number;
@@ -202,6 +203,7 @@ export async function runRetentionCleanupSweep(params?: {
   const dueDocs = docs
     .filter(
       (d) =>
+        (!params?.shopId || d.shop_id === params.shopId) &&
         (d.document_status === 'expired' || d.document_status === 'deletion_failed') &&
         (d.deletion_attempts || 0) < 5 &&
         (!d.next_retry_at || new Date(d.next_retry_at).getTime() <= nowMs)
@@ -317,7 +319,7 @@ export async function runRetentionCleanupSweep(params?: {
     }
   }
 
-  const whatsappRetries = await retryFailedWhatsAppNotifications(20);
+  const whatsappRetries = await retryFailedWhatsAppNotifications(20, params?.shopId);
 
   return {
     expiredMarked,
@@ -343,9 +345,12 @@ export async function getUserRetainedDocuments(params: {
 
   const owned = ((allRows ?? []) as RetainedDocument[]).filter((d) => {
     if (params.shopId && d.shop_id !== params.shopId) return false;
-    if (params.userId && d.user_id === params.userId) return true;
-    if (params.guestSessionId && d.customer_session_id === params.guestSessionId) return true;
-    return false;
+    if (params.userId) {
+      if (d.user_id === params.userId) return true;
+      if (!d.user_id && params.guestSessionId && d.customer_session_id === params.guestSessionId) return true;
+      return false;
+    }
+    return Boolean(!d.user_id && params.guestSessionId && d.customer_session_id === params.guestSessionId);
   });
 
   if (owned.length === 0) return [];
@@ -392,10 +397,15 @@ export async function downloadRetainedDocument(params: {
   if (!docRow) throw new AppError('Retained document not found', 404);
   const doc = docRow as RetainedDocument;
 
-  const isOperator = Boolean(params.authUser && ['super_admin', 'admin', 'staff'].includes(params.authUser.role));
-  const isOwner =
+  const isOperator = Boolean(
+    params.authUser &&
+      ['super_admin', 'admin', 'staff'].includes(params.authUser.role) &&
+      assertShopAccess(params.authUser, doc.shop_id)
+  );
+  const isOwner = Boolean(
     (params.authUser?.id && doc.user_id === params.authUser.id) ||
-    (params.guestSessionId && doc.customer_session_id === params.guestSessionId);
+      (!doc.user_id && params.guestSessionId && doc.customer_session_id === params.guestSessionId)
+  );
 
   if (!isOwner && !isOperator) {
     throw new AppError('You do not have permission to download this document', 403);
@@ -443,10 +453,15 @@ export async function reprintRetainedDocument(params: {
   if (!docRow) throw new AppError('Retained document not found', 404);
   const doc = docRow as RetainedDocument;
 
-  const isOperator = Boolean(params.authUser && ['super_admin', 'admin', 'staff'].includes(params.authUser.role));
-  const isOwner =
+  const isOperator = Boolean(
+    params.authUser &&
+      ['super_admin', 'admin', 'staff'].includes(params.authUser.role) &&
+      assertShopAccess(params.authUser, doc.shop_id)
+  );
+  const isOwner = Boolean(
     (params.authUser?.id && doc.user_id === params.authUser.id) ||
-    (params.guestSessionId && doc.customer_session_id === params.guestSessionId);
+      (!doc.user_id && params.guestSessionId && doc.customer_session_id === params.guestSessionId)
+  );
 
   if (!isOwner && !isOperator) {
     throw new AppError('You do not have permission to reprint this document', 403);
@@ -632,10 +647,14 @@ export async function getAdminRetentionOverview(params: {
   );
 
   const docsAll = ((docsRaw ?? []) as RetainedDocument[]).filter(
-    (d) => params.isSuperAdmin || !params.shopId || d.shop_id === params.shopId
+    (d) => params.isSuperAdmin || (Boolean(params.shopId) && d.shop_id === params.shopId)
   );
   const waAll = ((waRaw ?? []) as WhatsAppNotification[]).filter(
-    (w) => params.isSuperAdmin || !params.shopId || !w.shop_id || w.shop_id === params.shopId
+    (w) => params.isSuperAdmin || (Boolean(params.shopId) && w.shop_id === params.shopId)
+  );
+  const allowedDocIds = new Set(docsAll.map((d) => d.id));
+  const delAll = ((delRaw ?? []) as DocumentDeletionLog[]).filter(
+    (log) => params.isSuperAdmin || allowedDocIds.has(log.retained_document_id)
   );
 
   const waByDoc = new Map<string, WhatsAppNotification>();
@@ -720,7 +739,7 @@ export async function getAdminRetentionOverview(params: {
     },
     documents: enrichedDocs,
     whatsappLogs: waAll,
-    deletionLogs: (delRaw ?? []) as DocumentDeletionLog[],
+    deletionLogs: delAll,
   };
 }
 

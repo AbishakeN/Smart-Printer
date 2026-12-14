@@ -11,7 +11,11 @@ servicesRouter.get('/:shopId', async (req, res, next) => {
   try {
     const shopId = String(req.params.shopId);
     const supabase = getSupabaseAdmin();
-    const isOperator = req.authUser && ['super_admin', 'admin', 'staff'].includes(req.authUser.role);
+    const isOperator = Boolean(
+      req.authUser &&
+        ['super_admin', 'admin', 'staff'].includes(req.authUser.role) &&
+        assertShopAccess(req.authUser, shopId)
+    );
 
     let query = supabase
       .from('shop_services')

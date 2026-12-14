@@ -21,6 +21,7 @@ import {
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { Button } from '@/components/ui/Button';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Input, Select, Skeleton } from '@/components/ui/Primitives';
+import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { apiFetch, downloadAuthenticatedFile } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
@@ -32,6 +33,8 @@ interface AdminSubscriptionsResponse {
 }
 
 export function AdminSubscriptionsPage() {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin';
   const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -44,7 +47,7 @@ export function AdminSubscriptionsPage() {
   const [savingStatus, setSavingStatus] = useState(false);
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['admin-subscriptions', search, statusFilter, planFilter],
+    queryKey: ['admin-subscriptions', user?.id ?? null, search, statusFilter, planFilter],
     queryFn: () => {
       const qs = new URLSearchParams();
       if (search.trim()) qs.set('search', search.trim());
@@ -52,6 +55,7 @@ export function AdminSubscriptionsPage() {
       if (planFilter !== 'all') qs.set('planId', planFilter);
       return apiFetch<AdminSubscriptionsResponse>(`/admin/subscriptions?${qs.toString()}`);
     },
+    enabled: Boolean(user),
   });
 
   const handleExportCsv = async () => {
@@ -235,19 +239,21 @@ export function AdminSubscriptionsPage() {
                         </div>
                       </div>
 
-                      <div className="flex justify-end border-t border-[var(--color-border)]/70 pt-2.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setEditingSub(s);
-                            setNextStatus(s.status);
-                            setReason('');
-                          }}
-                        >
-                          Update Status
-                        </Button>
-                      </div>
+                      {isSuperAdmin && (
+                        <div className="flex justify-end border-t border-[var(--color-border)]/70 pt-2.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingSub(s);
+                              setNextStatus(s.status);
+                              setReason('');
+                            }}
+                          >
+                            Update Status
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

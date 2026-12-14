@@ -87,21 +87,30 @@ shopsRouter.get('/kiosk/default', async (req, res, next) => {
       .order('created_at', { ascending: true });
 
     const activeList = (allActiveShops ?? []) as Array<Record<string, any>>;
+    const isScopedOperator = Boolean(
+      req.authUser && ['admin', 'staff'].includes(req.authUser.role) && req.authUser.shopId
+    );
+    const visibleShops = isScopedOperator
+      ? activeList.filter((s) => s.id === req.authUser!.shopId)
+      : activeList;
+
     let shop: Record<string, any> | null = null;
 
-    if (requestedShop) {
+    if (isScopedOperator) {
+      shop = visibleShops[0] ?? null;
+    } else if (requestedShop) {
       shop =
-        activeList.find(
+        visibleShops.find(
           (s) => s.id === requestedShop || String(s.public_slug).toLowerCase() === requestedShop.toLowerCase()
         ) ?? null;
     }
 
     if (!shop && req.authUser?.shopId) {
-      shop = activeList.find((s) => s.id === req.authUser!.shopId) ?? null;
+      shop = visibleShops.find((s) => s.id === req.authUser!.shopId) ?? null;
     }
 
     if (!shop) {
-      shop = activeList[0] ?? null;
+      shop = visibleShops[0] ?? null;
     }
 
     if (!shop) {
@@ -129,7 +138,7 @@ shopsRouter.get('/kiosk/default', async (req, res, next) => {
     const artifacts = await generateQrArtifacts(targetUrl);
     res.json({
       shop,
-      shops: activeList.map((s) => ({ id: s.id, name: s.name, public_slug: s.public_slug })),
+      shops: visibleShops.map((s) => ({ id: s.id, name: s.name, public_slug: s.public_slug })),
       qr: {
         ...primaryQr,
         target_url: targetUrl,

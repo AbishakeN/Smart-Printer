@@ -33,6 +33,8 @@ adminRouter.get('/users/:shopId', requireRole('super_admin', 'admin'), async (re
 
     let query = supabase.from('profiles').select('*').order('created_at', { ascending: false });
     if (req.authUser!.role !== 'super_admin') {
+      query = query.eq('shop_id', shopId).neq('role', 'super_admin');
+    } else if (typeof req.query.scope === 'string' && req.query.scope === 'shop') {
       query = query.eq('shop_id', shopId);
     }
     const [{ data, error }, { data: shops }] = await Promise.all([
@@ -193,12 +195,32 @@ adminRouter.get('/audit/:shopId', requireRole('super_admin', 'admin'), async (re
 adminRouter.post('/retention/purge', requireRole('super_admin', 'admin'), async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
+    const isSuperAdmin = req.authUser!.role === 'super_admin';
+    if (!isSuperAdmin && !req.authUser!.shopId) {
+      throw new AppError('Shop scope required', 403);
+    }
+
     const { data: expired, error } = await supabase.rpc('get_expired_job_paths', { batch_limit: 100 });
     if (error) throw new AppError(error.message, 400);
+
+    let scopedShopByJob = new Map<string, string>();
+    if (!isSuperAdmin && (expired ?? []).length > 0) {
+      const jobIds = (expired ?? []).map((r: { job_id: string }) => r.job_id);
+      const { data: jobRows } = await supabase
+        .from('print_jobs')
+        .select('id, shop_id')
+        .in('id', jobIds);
+      scopedShopByJob = new Map(
+        ((jobRows ?? []) as Array<{ id: string; shop_id: string }>).map((j) => [j.id, j.shop_id])
+      );
+    }
 
     let purgedJobs = 0;
     let deletedFiles = 0;
     for (const row of expired ?? []) {
+      if (!isSuperAdmin && scopedShopByJob.get(row.job_id) !== req.authUser!.shopId) {
+        continue;
+      }
       const paths: string[] = (row.paths ?? []).filter(Boolean);
       if (paths.length > 0) {
         await removePrivateObjects(paths);
@@ -226,13 +248,14 @@ adminRouter.get('/capabilities', requireRole('super_admin', 'admin'), async (_re
   });
 });
 
-// Admin Subscription Management
+// Admin Subscription Management (Super Admin sees all; Shop Admin sees ONLY own user subscriptions/payments)
 adminRouter.get('/subscriptions', requireRole('super_admin', 'admin'), async (req, res, next) => {
   try {
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const planId = typeof req.query.planId === 'string' ? req.query.planId : undefined;
-    const overview = await getAdminSubscriptionsOverview({ search, status, planId });
+    const scopedUserId = req.authUser!.role === 'super_admin' ? undefined : req.authUser!.id;
+    const overview = await getAdminSubscriptionsOverview({ search, status, planId, scopedUserId });
     res.json(overview);
   } catch (err) {
     next(err);
@@ -241,7 +264,7 @@ adminRouter.get('/subscriptions', requireRole('super_admin', 'admin'), async (re
 
 adminRouter.patch(
   '/subscriptions/:subscriptionId/status',
-  requireRole('super_admin', 'admin'),
+  requireRole('super_admin'),
   async (req, res, next) => {
     try {
       const subscriptionId = String(req.params.subscriptionId);
@@ -265,7 +288,8 @@ adminRouter.get('/subscriptions/export', requireRole('super_admin', 'admin'), as
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const planId = typeof req.query.planId === 'string' ? req.query.planId : undefined;
-    const overview = await getAdminSubscriptionsOverview({ search, status, planId });
+    const scopedUserId = req.authUser!.role === 'super_admin' ? undefined : req.authUser!.id;
+    const overview = await getAdminSubscriptionsOverview({ search, status, planId, scopedUserId });
 
     const escapeCsv = (val: unknown) => {
       const s = String(val ?? '');
@@ -340,18 +364,33 @@ adminRouter.get('/retention', requireRole('super_admin', 'admin'), async (req, r
   }
 });
 
-adminRouter.post('/retention/run-cleanup', requireRole('super_admin', 'admin'), async (_req, res, next) => {
+adminRouter.post('/retention/run-cleanup', requireRole('super_admin', 'admin'), async (req, res, next) => {
   try {
-    const result = await runRetentionCleanupSweep({ triggeredBy: 'manual_admin', batchLimit: 100 });
+    const isSuperAdmin = req.authUser!.role === 'super_admin';
+    if (!isSuperAdmin && !req.authUser!.shopId) {
+      throw new AppError('Shop scope required', 403);
+    }
+    const result = await runRetentionCleanupSweep({
+      triggeredBy: 'manual_admin',
+      batchLimit: 100,
+      shopId: isSuperAdmin ? undefined : req.authUser!.shopId ?? undefined,
+    });
     res.json({ ok: true, ...result });
   } catch (err) {
     next(err);
   }
 });
 
-adminRouter.post('/whatsapp/retry', requireRole('super_admin', 'admin'), async (_req, res, next) => {
+adminRouter.post('/whatsapp/retry', requireRole('super_admin', 'admin'), async (req, res, next) => {
   try {
-    const result = await retryFailedWhatsAppNotifications(25);
+    const isSuperAdmin = req.authUser!.role === 'super_admin';
+    if (!isSuperAdmin && !req.authUser!.shopId) {
+      throw new AppError('Shop scope required', 403);
+    }
+    const result = await retryFailedWhatsAppNotifications(
+      25,
+      isSuperAdmin ? undefined : req.authUser!.shopId ?? undefined
+    );
     res.json({ ok: true, ...result });
   } catch (err) {
     next(err);

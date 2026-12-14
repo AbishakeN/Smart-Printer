@@ -480,8 +480,8 @@ export async function verifyPaymentOrder(params: {
   }
   const tx = txRow as SubscriptionTransaction;
 
-  const isAdmin = params.requestingUser.role === 'super_admin' || params.requestingUser.role === 'admin';
-  if (tx.user_id !== params.requestingUser.id && !isAdmin) {
+  const isSuperAdmin = params.requestingUser.role === 'super_admin';
+  if (tx.user_id !== params.requestingUser.id && !isSuperAdmin) {
     throw new AppError('Forbidden', 403);
   }
 
@@ -796,8 +796,8 @@ export async function generateSubscriptionInvoicePdf(params: {
   }
 
   if (!tx) throw new AppError('Payment receipt not found', 404);
-  const isAdmin = params.requestingUser.role === 'super_admin' || params.requestingUser.role === 'admin';
-  if (tx.user_id !== params.requestingUser.id && !isAdmin) {
+  const isSuperAdmin = params.requestingUser.role === 'super_admin';
+  if (tx.user_id !== params.requestingUser.id && !isSuperAdmin) {
     throw new AppError('Forbidden', 403);
   }
 
@@ -892,6 +892,7 @@ export async function getAdminSubscriptionsOverview(params: {
   search?: string;
   status?: string;
   planId?: string;
+  scopedUserId?: string;
 }): Promise<{
   stats: AdminSubscriptionStats;
   subscriptions: Array<UserSubscription & { user_name: string; user_email: string }>;
@@ -900,10 +901,20 @@ export async function getAdminSubscriptionsOverview(params: {
   await reconcileAllExpiredSubscriptions();
   const supabase = getSupabaseAdmin();
 
+  let subsQuery = supabase.from('user_subscriptions').select('*').order('created_at', { ascending: false });
+  let txsQuery = supabase.from('subscription_transactions').select('*').order('created_at', { ascending: false });
+  let profilesQuery = supabase.from('profiles').select('id, name, email');
+
+  if (params.scopedUserId) {
+    subsQuery = subsQuery.eq('user_id', params.scopedUserId);
+    txsQuery = txsQuery.eq('user_id', params.scopedUserId);
+    profilesQuery = profilesQuery.eq('id', params.scopedUserId);
+  }
+
   const [{ data: subs }, { data: txs }, { data: profiles }] = await Promise.all([
-    supabase.from('user_subscriptions').select('*').order('created_at', { ascending: false }),
-    supabase.from('subscription_transactions').select('*').order('created_at', { ascending: false }),
-    supabase.from('profiles').select('id, name, email'),
+    subsQuery,
+    txsQuery,
+    profilesQuery,
   ]);
 
   const profileMap = new Map(

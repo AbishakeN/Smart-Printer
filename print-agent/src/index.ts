@@ -45,6 +45,8 @@ interface AgentAvailability {
   wifiConnected: boolean;
   wifiSsid: string | null;
   wifiSignal: string | null;
+  pairedBluetoothCount: number;
+  pairedBluetoothDevices: Array<{ name: string; address: string; likelyPrinter: boolean }>;
 }
 
 async function detectLocalOsPrinters(): Promise<{
@@ -59,6 +61,8 @@ async function detectLocalOsPrinters(): Promise<{
     wifiConnected: false,
     wifiSsid: null,
     wifiSignal: null,
+    pairedBluetoothCount: 0,
+    pairedBluetoothDevices: [],
   };
   const pushUnique = (item: AgentDetectedPrinter) => {
     const key = `${item.connectionType}:${item.name.toLowerCase()}`;
@@ -70,9 +74,13 @@ async function detectLocalOsPrinters(): Promise<{
 
   if (os.platform() === 'win32') {
     try {
-      const wlanOut = await execFileAsync('netsh', ['wlan', 'show', 'interfaces'], { timeout: 1500 })
-        .then((r) => r.stdout)
-        .catch(() => '');
+      const [wlanOut, bthEnumOut, bthDevsOut, regPrintersOut] = await Promise.all([
+        execFileAsync('netsh', ['wlan', 'show', 'interfaces'], { timeout: 1500 }).then((r) => r.stdout).catch(() => ''),
+        execFileAsync('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Enum\\BTH', '/s', '/f', 'MS_BTHBRB'], { timeout: 1200 }).then((r) => r.stdout).catch(() => ''),
+        execFileAsync('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\BTHPORT\\Parameters\\Devices', '/v', 'Name', '/s'], { timeout: 1200 }).then((r) => r.stdout).catch(() => ''),
+        execFileAsync('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Printers', '/s'], { timeout: 1500 }).then((r) => r.stdout).catch(() => ''),
+      ]);
+
       const stateMatch = wlanOut.match(/^\s*State\s*:\s*(.+)$/im);
       const ssidMatch = wlanOut.match(/^\s*SSID\s*:\s*(.+)$/im);
       const signalMatch = wlanOut.match(/^\s*Signal\s*:\s*(.+)$/im);
@@ -82,62 +90,59 @@ async function detectLocalOsPrinters(): Promise<{
       availability.wifiSsid = ssidMatch ? ssidMatch[1].trim() : null;
       availability.wifiSignal = signalMatch ? signalMatch[1].trim() : null;
 
-      const psScript = [
-        '$printers = @(Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,WorkOffline);',
-        '$btPrinters = @();',
-        'try { $btPrinters = @(Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | Select-Object FriendlyName,InstanceId) } catch {};',
-        '@{ printers = $printers; btPrinters = $btPrinters } | ConvertTo-Json -Compress -Depth 3',
-      ].join(' ');
-      const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {
-        timeout: 3500,
-      });
-      const parsed = JSON.parse(stdout.trim() || '{}') as {
-        printers?: Array<Record<string, unknown>>;
-        btPrinters?: Array<Record<string, unknown>>;
-      };
-      const queues = Array.isArray(parsed.printers) ? parsed.printers : parsed.printers ? [parsed.printers] : [];
-      for (const q of queues) {
-        const name = String(q.Name || '').trim();
-        if (!name || /microsoft print to pdf|onenote|xps document writer|fax/i.test(name)) continue;
-        const portName = String(q.PortName || '');
-        const workOffline = Boolean(q.WorkOffline);
-        const statusCode = Number(q.PrinterStatus ?? 0);
-        const isOnline = !workOffline && (statusCode === 0 || statusCode === 3);
+      availability.bluetoothAdapterOnline = /MS_BTHBRB/i.test(bthEnumOut);
+      const descMatch = bthEnumOut.match(/DeviceDesc\s+REG_SZ\s+([^\r\n]+)/i);
+      availability.bluetoothAdapterName = descMatch ? descMatch[1].split(';').pop()?.trim() || 'Windows Bluetooth' : null;
+
+      const sections = regPrintersOut.split(/HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Print\\Printers\\/i);
+      for (const sec of sections.slice(1)) {
+        const firstLineEnd = sec.indexOf('\n');
+        const keyName = (firstLineEnd >= 0 ? sec.slice(0, firstLineEnd) : sec).trim();
+        if (!keyName || keyName.includes('\\')) continue;
+        const nameMatch = sec.match(/^\s*Name\s+REG_SZ\s+(.+)$/im);
+        const portMatch = sec.match(/^\s*Port\s+REG_SZ\s+(.+)$/im);
+        const driverMatch = sec.match(/^\s*Printer Driver\s+REG_SZ\s+(.+)$/im);
+        const name = (nameMatch ? nameMatch[1] : keyName).trim();
+        if (!name || /microsoft print to pdf|onenote|xps document writer|fax|adobe pdf/i.test(name)) continue;
+        const portName = portMatch ? portMatch[1].trim() : '';
         pushUnique({
           name,
-          driverName: String(q.DriverName || 'Printer Driver'),
+          driverName: driverMatch ? driverMatch[1].trim() : 'Windows Printer Driver',
           portName,
           connectionType: classifyAgentPort(portName, name),
-          status: isOnline ? 'online' : 'offline',
-          rawStatus: workOffline ? 'Offline' : 'Ready',
+          status: 'online',
+          rawStatus: 'Installed',
           source: 'local_agent',
         });
       }
-      const btList = Array.isArray(parsed.btPrinters) ? parsed.btPrinters : parsed.btPrinters ? [parsed.btPrinters] : [];
-      for (const b of btList) {
-        const name = String(b.FriendlyName || '').trim();
-        const id = String(b.InstanceId || '').trim();
-        if (!name) continue;
-        if (/^usb\\/i.test(id) || (/bluetooth/i.test(name) && /intel|realtek|qualcomm|mediatek|broadcom|wireless|adapter|radio/i.test(name))) {
-          availability.bluetoothAdapterOnline = true;
-          if (!availability.bluetoothAdapterName) availability.bluetoothAdapterName = name;
-          continue;
+
+      for (const blk of bthDevsOut.split(/\r?\n\r?\n/)) {
+        const macMatch = blk.match(/Devices\\([0-9a-fA-F]{12})/i);
+        const hexMatch = blk.match(/Name\s+REG_BINARY\s+([0-9a-fA-F]+)/i);
+        if (!macMatch || !hexMatch) continue;
+        const rawName = Buffer.from(hexMatch[1], 'hex').toString('utf8').replace(/\0+$/, '').trim();
+        if (!rawName) continue;
+        const address = macMatch[1].toUpperCase().match(/.{2}/g)?.join(':') || macMatch[1];
+        const isPrinter =
+          /printer|print|thermal|pos-|pos58|pos80|xprinter|epson|canon|hp |brother|zebra|tsc|bixolon|star|rongta|munbyn|phomemo|niimbot|peripage|mfp|mpt-|rpp|zj-|hprt|godex/i.test(
+            rawName
+          ) && !/airdopes|airpod|buds|tws|earbud|headphone|headset|speaker|avrcp/i.test(rawName);
+        availability.pairedBluetoothDevices.push({ name: rawName, address, likelyPrinter: isPrinter });
+        if (isPrinter) {
+          pushUnique({
+            name: rawName,
+            driverName: 'Bluetooth Paired Printer',
+            portName: address,
+            connectionType: 'bluetooth',
+            status: 'online',
+            rawStatus: 'Paired & Ready',
+            source: 'local_agent',
+          });
         }
-        if (/bth\\ms_bthbrb|bth\\ms_bthle/i.test(id)) {
-          availability.bluetoothAdapterOnline = true;
-          continue;
-        }
-        if (/enumerator|adapter|radio|transport|avrcp|a2dp|hands-free|headset|earbud|airpod|airdopes|buds|tws|audio|speaker|mouse|keyboard|hid|avctp|rfcomm protocol tdi/i.test(`${name} ${id}`)) continue;
-        if (!/bthprint|00001126|00001127|00001101|printer|print|thermal|pos-|pos58|pos80|xprinter|epson|canon|hp |brother|zebra|tsc|bixolon|star|rongta|munbyn|phomemo|niimbot|peripage|mfp|mpt-|rpp/i.test(`${name} ${id}`)) continue;
-        pushUnique({
-          name,
-          driverName: 'Bluetooth Paired Printer',
-          portName: id || name,
-          connectionType: 'bluetooth',
-          status: 'online',
-          rawStatus: 'Paired & Ready',
-          source: 'local_agent',
-        });
+      }
+      availability.pairedBluetoothCount = availability.pairedBluetoothDevices.length;
+      if (availability.pairedBluetoothCount > 0) {
+        availability.bluetoothAdapterOnline = true;
       }
     } catch {
       // ignore probe failure

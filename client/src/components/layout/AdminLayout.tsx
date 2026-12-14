@@ -30,7 +30,7 @@ import { ThemeToggle } from '@/hooks/useTheme';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
-const adminNav = [
+const adminNav: Array<{ label: string; to: string; icon: React.ComponentType<{ className?: string }>; adminOnly?: boolean }> = [
   { label: 'Dashboard', to: '/admin', icon: LayoutDashboard },
   { label: 'Pending Approvals', to: '/admin/pending', icon: Clock },
   { label: 'Print Queue', to: '/admin/queue', icon: Printer },
@@ -38,13 +38,13 @@ const adminNav = [
   { label: 'Completed Jobs', to: '/admin/completed', icon: CheckCircle2 },
   { label: 'Rejected Jobs', to: '/admin/rejected', icon: XCircle },
   { label: 'Printers', to: '/admin/printers', icon: Printer },
-  { label: 'QR Code Management', to: '/admin/qr', icon: QrCode },
-  { label: 'Printing Services', to: '/admin/services', icon: Layers },
-  { label: 'Users & Staff', to: '/admin/users', icon: Users },
-  { label: 'Subscriptions', to: '/admin/subscriptions', icon: CreditCard },
-  { label: 'Retention & WhatsApp', to: '/admin/retention', icon: ShieldCheck },
-  { label: 'Reports', to: '/admin/reports', icon: BarChart3 },
-  { label: 'Settings', to: '/admin/settings', icon: Settings },
+  { label: 'QR Code Management', to: '/admin/qr', icon: QrCode, adminOnly: true },
+  { label: 'Printing Services', to: '/admin/services', icon: Layers, adminOnly: true },
+  { label: 'Users & Staff', to: '/admin/users', icon: Users, adminOnly: true },
+  { label: 'Subscriptions', to: '/admin/subscriptions', icon: CreditCard, adminOnly: true },
+  { label: 'Retention & WhatsApp', to: '/admin/retention', icon: ShieldCheck, adminOnly: true },
+  { label: 'Reports', to: '/admin/reports', icon: BarChart3, adminOnly: true },
+  { label: 'Settings', to: '/admin/settings', icon: Settings, adminOnly: true },
 ];
 
 function resolvePageTitle(pathname: string): string {
@@ -72,8 +72,11 @@ export function AdminLayout({
   const [profileOpen, setProfileOpen] = useState(false);
   const [topSearch, setTopSearch] = useState('');
 
+  const isAdminOrSuper = user?.role === 'super_admin' || user?.role === 'admin';
+  const visibleNav = adminNav.filter((item) => !item.adminOnly || isAdminOrSuper);
+
   const { data: notifData, refetch: refetchNotifs } = useQuery({
-    queryKey: ['admin-notifications'],
+    queryKey: ['admin-notifications', user?.id ?? null, user?.shopId ?? null],
     queryFn: () => apiFetch<{ notifications: NotificationItem[] }>('/notifications'),
     refetchInterval: 15000,
     enabled: Boolean(user),
@@ -126,7 +129,7 @@ export function AdminLayout({
               Super Admin Panel
             </Link>
           )}
-          {adminNav.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const active =
               item.to === '/admin'
@@ -205,7 +208,7 @@ export function AdminLayout({
                   Super Admin Panel
                 </Link>
               )}
-              {adminNav.map((item) => {
+              {visibleNav.map((item) => {
                 const Icon = item.icon;
                 const active =
                   item.to === '/admin'

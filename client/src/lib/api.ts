@@ -40,6 +40,10 @@ export function getStoredGuestSessionId(): string | null {
   return token.split('.')[0] ?? null;
 }
 
+export function clearGuestSessionToken(): void {
+  localStorage.removeItem(GUEST_TOKEN_KEY);
+}
+
 async function buildHeaders(extra?: Record<string, string>, skipJson = false): Promise<Record<string, string>> {
   const headers: Record<string, string> = {};
   if (!skipJson) headers['Content-Type'] = 'application/json';

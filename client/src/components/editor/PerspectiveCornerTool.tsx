@@ -86,8 +86,8 @@ export function PerspectiveCornerTool({
         />
         <polygon
           points={polygonPoints}
-          fill="rgba(37, 99, 235, 0.12)"
-          stroke="#2563EB"
+          fill="rgba(234, 88, 12, 0.14)"
+          stroke="#EA580C"
           strokeWidth="0.7"
         />
       </svg>

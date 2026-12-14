@@ -6,67 +6,67 @@
  * CENTRAL DESIGN SYSTEM TOKENS (Single source of truth for Light & Dark theme)
  * ============================================================================ */
 :root {
-  --color-primary: #2563EB;
-  --color-primary-hover: #1D4ED8;
-  --color-primary-soft: #EFF6FF;
-  --color-secondary: #0F172A;
-  --color-accent: #0EA5E9;
+  --color-primary: #EA580C;
+  --color-primary-hover: #C2410C;
+  --color-primary-soft: #FFF1E6;
+  --color-secondary: #1C1917;
+  --color-accent: #FB923C;
 
-  --color-bg: #F8FAFC;
+  --color-bg: #FFF9F4;
   --color-surface: #FFFFFF;
-  --color-surface-subtle: #F1F5F9;
-  --color-border: #E2E8F0;
+  --color-surface-subtle: #FFF0E3;
+  --color-border: #F5DEC9;
 
-  --color-text-primary: #111827;
-  --color-text-secondary: #64748B;
+  --color-text-primary: #1C1917;
+  --color-text-secondary: #6B5E53;
 
-  --color-success: #16A34A;
-  --color-success-soft: #F0FDF4;
-  --color-success-text: #15803D;
+  --color-success: #0D9488;
+  --color-success-soft: #F0FDFA;
+  --color-success-text: #0F766E;
 
-  --color-warning: #F59E0B;
-  --color-warning-soft: #FFFBEB;
+  --color-warning: #D97706;
+  --color-warning-soft: #FEF3C7;
   --color-warning-text: #B45309;
 
   --color-error: #DC2626;
   --color-error-soft: #FEF2F2;
   --color-error-text: #B91C1C;
 
-  --color-info: #2563EB;
-  --color-info-soft: #EFF6FF;
-  --color-info-text: #1D4ED8;
+  --color-info: #EA580C;
+  --color-info-soft: #FFF1E6;
+  --color-info-text: #C2410C;
 }
 
 .dark {
-  --color-primary: #3B82F6;
-  --color-primary-hover: #2563EB;
-  --color-primary-soft: rgba(37, 99, 235, 0.16);
-  --color-secondary: #0F172A;
-  --color-accent: #38BDF8;
+  --color-primary: #FB923C;
+  --color-primary-hover: #F97316;
+  --color-primary-soft: rgba(251, 146, 60, 0.16);
+  --color-secondary: #1C1917;
+  --color-accent: #FDBA74;
 
-  --color-bg: #0B1020;
-  --color-surface: #131A2E;
-  --color-surface-subtle: #1A233D;
-  --color-border: #24304D;
+  --color-bg: #14100E;
+  --color-surface: #1E1815;
+  --color-surface-subtle: #2A211C;
+  --color-border: #3B2E26;
 
-  --color-text-primary: #F1F5F9;
-  --color-text-secondary: #94A3B8;
+  --color-text-primary: #FAF5F0;
+  --color-text-secondary: #B8A99D;
 
-  --color-success: #16A34A;
-  --color-success-soft: rgba(22, 163, 74, 0.16);
-  --color-success-text: #4ADE80;
+  --color-success: #14B8A6;
+  --color-success-soft: rgba(20, 184, 166, 0.16);
+  --color-success-text: #5EEAD4;
 
   --color-warning: #F59E0B;
   --color-warning-soft: rgba(245, 158, 11, 0.16);
   --color-warning-text: #FBBF24;
 
-  --color-error: #DC2626;
-  --color-error-soft: rgba(220, 38, 38, 0.16);
-  --color-error-text: #F87171;
+  --color-error: #EF4444;
+  --color-error-soft: rgba(239, 68, 68, 0.16);
+  --color-error-text: #FCA5A5;
 
-  --color-info: #3B82F6;
-  --color-info-soft: rgba(59, 130, 246, 0.16);
-  --color-info-text: #60A5FA;
+  --color-info: #FB923C;
+  --color-info-soft: rgba(251, 146, 60, 0.16);
+  --color-info-text: #FDBA74;
 }
 
 @layer base {

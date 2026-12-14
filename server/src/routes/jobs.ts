@@ -52,8 +52,12 @@ function canAccessJob(req: Request, job: { shop_id: string; customer_id: string 
   if (isOperator(req)) {
     return assertShopAccess(req.authUser!, job.shop_id);
   }
-  if (req.authUser && job.customer_id === req.authUser.id) return true;
-  if (req.guestSessionId && job.customer_session_id === req.guestSessionId) return true;
+  if (req.authUser) {
+    if (job.customer_id === req.authUser.id) return true;
+    if (!job.customer_id && req.guestSessionId && job.customer_session_id === req.guestSessionId) return true;
+    return false;
+  }
+  if (!job.customer_id && req.guestSessionId && job.customer_session_id === req.guestSessionId) return true;
   return false;
 }
 
@@ -154,21 +158,41 @@ async function recomputeAndSaveLayout(jobId: string, extraFields: Record<string,
 jobsRouter.get('/my', requireCustomerOrOperator, async (req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
-    let query = supabase
-      .from('print_jobs')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(25);
+    const collected = new Map<string, Record<string, any>>();
 
-    if (req.guestSessionId) {
-      query = query.eq('customer_session_id', req.guestSessionId);
-    } else if (req.authUser) {
-      query = query.eq('customer_id', req.authUser.id);
+    if (req.authUser) {
+      const { data: userJobs, error } = await supabase
+        .from('print_jobs')
+        .select('*')
+        .eq('customer_id', req.authUser.id)
+        .order('created_at', { ascending: false })
+        .limit(25);
+      if (error) throw new AppError(error.message, 400);
+      for (const row of userJobs ?? []) {
+        collected.set(String(row.id), row);
+      }
     }
 
-    const { data, error } = await query;
-    if (error) throw new AppError(error.message, 400);
-    res.json({ jobs: data ?? [] });
+    if (req.guestSessionId) {
+      const { data: guestJobs, error } = await supabase
+        .from('print_jobs')
+        .select('*')
+        .eq('customer_session_id', req.guestSessionId)
+        .order('created_at', { ascending: false })
+        .limit(25);
+      if (error) throw new AppError(error.message, 400);
+      for (const row of guestJobs ?? []) {
+        if (!row.customer_id || (req.authUser && row.customer_id === req.authUser.id)) {
+          collected.set(String(row.id), row);
+        }
+      }
+    }
+
+    const jobs = Array.from(collected.values())
+      .sort((a, b) => new Date(String(b.created_at)).getTime() - new Date(String(a.created_at)).getTime())
+      .slice(0, 25);
+
+    res.json({ jobs });
   } catch (err) {
     next(err);
   }

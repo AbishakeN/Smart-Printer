@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { UserRole } from '@smartprint/shared';
-import { apiFetch, getAccessToken, setLocalAccessToken } from '@/lib/api';
+import { apiFetch, clearGuestSessionToken, getAccessToken, setLocalAccessToken } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 
 export interface CurrentUser {
@@ -74,12 +74,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const signIn = async (email: string, password: string) => {
+    clearGuestSessionToken();
+    localStorage.removeItem('expressprint_active_printer_id');
     queryClient.clear();
     if (supabase) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
       try {
         await fetchMe();
+        queryClient.clear();
       } catch (err) {
         await supabase.auth.signOut().catch(() => {});
         setUser(null);
@@ -100,10 +103,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     setLocalAccessToken(res.accessToken);
     setUser(res.user);
+    queryClient.clear();
   };
 
   const signOut = async () => {
     setLocalAccessToken(null);
+    clearGuestSessionToken();
+    localStorage.removeItem('expressprint_active_printer_id');
     if (supabase) await supabase.auth.signOut();
     setUser(null);
     queryClient.clear();
@@ -116,6 +122,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     whatsappNumber?: string,
     whatsappOptIn?: boolean
   ) => {
+    clearGuestSessionToken();
+    localStorage.removeItem('expressprint_active_printer_id');
     queryClient.clear();
     const res = await apiFetch<{ accessToken: string; user: CurrentUser }>('/auth/register', {
       method: 'POST',
@@ -132,6 +140,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setLocalAccessToken(res.accessToken);
     setUser(res.user);
+    queryClient.clear();
   };
 
   return (

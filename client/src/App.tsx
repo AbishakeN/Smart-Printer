@@ -62,6 +62,24 @@ function RequireOperator({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function RequireShopAdmin({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">
+        Verifying admin session...
+      </div>
+    );
+  }
+  if (!user || !['super_admin', 'admin', 'staff'].includes(user.role)) {
+    return <Navigate to="/admin/login" replace />;
+  }
+  if (!['super_admin', 'admin'].includes(user.role)) {
+    return <Navigate to="/admin" replace />;
+  }
+  return <>{children}</>;
+}
+
 function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) {
@@ -214,57 +232,57 @@ export function App() {
               <Route
                 path="/admin/qr"
                 element={
-                  <RequireOperator>
+                  <RequireShopAdmin>
                     <QrManagementPage />
-                  </RequireOperator>
+                  </RequireShopAdmin>
                 }
               />
               <Route
                 path="/admin/services"
                 element={
-                  <RequireOperator>
+                  <RequireShopAdmin>
                     <ServicesConfigPage />
-                  </RequireOperator>
+                  </RequireShopAdmin>
                 }
               />
               <Route
                 path="/admin/users"
                 element={
-                  <RequireOperator>
+                  <RequireShopAdmin>
                     <UsersStaffPage />
-                  </RequireOperator>
+                  </RequireShopAdmin>
                 }
               />
               <Route
                 path="/admin/reports"
                 element={
-                  <RequireOperator>
+                  <RequireShopAdmin>
                     <ReportsPage />
-                  </RequireOperator>
+                  </RequireShopAdmin>
                 }
               />
               <Route
                 path="/admin/settings"
                 element={
-                  <RequireOperator>
+                  <RequireShopAdmin>
                     <SettingsPage />
-                  </RequireOperator>
+                  </RequireShopAdmin>
                 }
               />
               <Route
                 path="/admin/subscriptions"
                 element={
-                  <RequireOperator>
+                  <RequireShopAdmin>
                     <AdminSubscriptionsPage />
-                  </RequireOperator>
+                  </RequireShopAdmin>
                 }
               />
               <Route
                 path="/admin/retention"
                 element={
-                  <RequireOperator>
+                  <RequireShopAdmin>
                     <AdminRetentionPage />
-                  </RequireOperator>
+                  </RequireShopAdmin>
                 }
               />
               <Route

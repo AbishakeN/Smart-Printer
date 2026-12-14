@@ -130,19 +130,19 @@ export function CustomerLanding() {
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18 }}
-          className="rounded-[16px] bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] p-6 text-white shadow-sm"
+          className="rounded-[16px] bg-gradient-to-br from-[#FB923C] via-[#F97316] to-[#EA580C] p-6 text-white shadow-sm"
         >
-          <p className="text-xs font-semibold text-blue-100">{shop.name}</p>
+          <p className="text-xs font-semibold text-orange-100">{shop.name}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
             What would you like to print?
           </h1>
-          <p className="mt-1.5 text-sm text-blue-100">
+          <p className="mt-1.5 text-sm text-orange-50">
             Upload your file or take a photo. Review at the counter in 3 quick steps.
           </p>
 
           <Button
             size="lg"
-            className="mt-5 w-full bg-white text-[#2563EB] hover:bg-blue-50 sm:w-auto"
+            className="mt-5 w-full bg-white text-[#C2410C] hover:bg-orange-50 sm:w-auto"
             onClick={() => startService('document_printing')}
           >
             <UploadCloud className="h-5 w-5" /> Upload & Print Document

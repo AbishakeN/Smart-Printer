@@ -442,7 +442,10 @@ export async function sendDocumentRetentionWhatsApp(params: {
   return { duplicate: false, notification: (failedRow ?? notifRow) as WhatsAppNotification };
 }
 
-export async function retryFailedWhatsAppNotifications(limit = 20): Promise<{
+export async function retryFailedWhatsAppNotifications(
+  limit = 20,
+  shopId?: string
+): Promise<{
   attempted: number;
   succeeded: number;
   failed: number;
@@ -452,10 +455,14 @@ export async function retryFailedWhatsAppNotifications(limit = 20): Promise<{
   }
 
   const supabase = getSupabaseAdmin();
-  const { data: rows } = await supabase
+  let query = supabase
     .from('whatsapp_notifications')
     .select('*')
     .eq('delivery_status', 'failed');
+  if (shopId) {
+    query = query.eq('shop_id', shopId);
+  }
+  const { data: rows } = await query;
 
   const nowMs = Date.now();
   const due = ((rows ?? []) as WhatsAppNotification[])
