@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import dgram from 'node:dgram';
 import net from 'node:net';
+import os from 'node:os';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -12,8 +13,14 @@ export interface DetectedHardwarePrinter {
   connectionType: 'usb' | 'wifi' | 'bluetooth';
   status: 'online' | 'offline';
   rawStatus: string;
-  source: 'os_spooler' | 'os_bluetooth' | 'mdns_lan';
+  source: 'os_spooler' | 'os_bluetooth' | 'mdns_lan' | 'subnet_scan';
   ipAddress?: string;
+}
+
+export interface PairedBluetoothCandidate {
+  name: string;
+  address: string;
+  likelyPrinter: boolean;
 }
 
 export interface HardwareAvailabilitySummary {
@@ -23,6 +30,7 @@ export interface HardwareAvailabilitySummary {
   wifiSsid: string | null;
   wifiSignal: string | null;
   pairedBluetoothCount: number;
+  pairedBluetoothDevices: PairedBluetoothCandidate[];
 }
 
 export function classifyPrinterPort(port: string, name: string): 'usb' | 'wifi' | 'bluetooth' {
@@ -51,35 +59,14 @@ function isVirtualOrIgnoredQueue(name: string): boolean {
   return /microsoft print to pdf|onenote|xps document writer|fax|adobe pdf|foxit pdf|cutepdf/i.test(name);
 }
 
-function isBluetoothSystemNode(name: string, instanceId: string): boolean {
-  const combined = `${name} ${instanceId}`.toLowerCase();
-  return /enumerator|adapter|radio|transport|avrcp|a2dp|hands-free|headset|avctp|rfcomm protocol tdi|ms_bth|ms_rfcomm/i.test(
-    combined
-  ) || /^usb\\/i.test(instanceId);
+function isLikelyBluetoothPrinterName(name: string): boolean {
+  return /printer|print|thermal|pos-|pos58|pos80|xprinter|epson|canon|hp |brother|zebra|tsc|bixolon|star|rongta|munbyn|phomemo|niimbot|peripage|mfp|mpt-|rpp|zj-|hprt|godex/i.test(
+    name
+  );
 }
 
-function isBluetoothAudioOrInput(name: string, instanceId: string): boolean {
-  const combined = `${name} ${instanceId}`.toLowerCase();
-  if (/earbud|airpod|airdopes|buds|tws|headphone|headset|speaker|soundbar|mouse|keyboard|gamepad/i.test(combined)) {
-    return true;
-  }
-  return /0000110[abcdel]|0000111e|00001124|00001200/i.test(instanceId);
-}
-
-function isLikelyBluetoothPrinter(name: string, instanceId: string): boolean {
-  if (isBluetoothSystemNode(name, instanceId) || isBluetoothAudioOrInput(name, instanceId)) {
-    return false;
-  }
-  const combined = `${name} ${instanceId}`.toLowerCase();
-  // Match known printer/HCRP/SPP profiles or any paired non-audio DEV_ device
-  if (
-    /bthprint|00001126|00001127|00001101|printer|print|thermal|pos-|pos58|pos80|xprinter|epson|canon|hp |brother|zebra|tsc|bixolon|star|rongta|munbyn|phomemo|niimbot|peripage|mfp|mpt-|rpp/i.test(
-      combined
-    )
-  ) {
-    return true;
-  }
-  return false;
+function isObviousEarbudOrAudio(name: string): boolean {
+  return /airdopes|airpod|buds|tws|earbud|headphone|headset|speaker|soundbar|hands-free|avrcp/i.test(name);
 }
 
 function encodeDnsQuestion(serviceName: string): Buffer {
@@ -160,7 +147,7 @@ function extractPrinterNamesFromMdnsPacket(buf: Buffer): string[] {
   return found;
 }
 
-export async function discoverLanWifiPrinters(timeoutMs = 1100): Promise<DetectedHardwarePrinter[]> {
+export async function discoverLanWifiPrinters(timeoutMs = 800): Promise<DetectedHardwarePrinter[]> {
   if (process.env.VERCEL === '1') return [];
 
   return new Promise((resolve) => {
@@ -237,9 +224,6 @@ function checkTcpPort(host: string, port: number, timeoutMs = 800): Promise<bool
   });
 }
 
-/**
- * Probes standard printer TCP ports (631 IPP, 9100 RAW/JetDirect, 515 LPD) on a LAN Wi-Fi IP.
- */
 export async function probeNetworkPrinterIp(ip: string): Promise<{
   reachable: boolean;
   openPorts: number[];
@@ -247,10 +231,137 @@ export async function probeNetworkPrinterIp(ip: string): Promise<{
   if (process.env.VERCEL === '1') {
     return { reachable: false, openPorts: [] };
   }
-  const ports = [631, 9100, 515];
+  const ports = [9100, 631, 515];
   const checks = await Promise.all(ports.map(async (p) => ((await checkTcpPort(ip, p, 900)) ? p : null)));
   const openPorts = checks.filter((p): p is number => p !== null);
   return { reachable: openPorts.length > 0, openPorts };
+}
+
+/**
+ * Scans active private IPv4 /24 LAN subnets concurrently for printers on ports 9100 (RAW) and 631 (IPP).
+ */
+export async function scanLocalSubnetPrinters(timeoutMs = 240): Promise<DetectedHardwarePrinter[]> {
+  if (process.env.VERCEL === '1') return [];
+  const ifaces = os.networkInterfaces();
+  const prefixes = new Set<string>();
+  const localIps = new Set<string>();
+
+  for (const entries of Object.values(ifaces)) {
+    for (const entry of entries || []) {
+      if (entry.family === 'IPv4' && !entry.internal) {
+        localIps.add(entry.address);
+        const parts = entry.address.split('.');
+        if (parts.length === 4) {
+          prefixes.add(`${parts[0]}.${parts[1]}.${parts[2]}`);
+        }
+      }
+    }
+  }
+
+  if (prefixes.size === 0) return [];
+  const found: DetectedHardwarePrinter[] = [];
+  const targets: string[] = [];
+  for (const prefix of Array.from(prefixes).slice(0, 2)) {
+    for (let host = 1; host <= 254; host++) {
+      const ip = `${prefix}.${host}`;
+      if (!localIps.has(ip)) targets.push(ip);
+    }
+  }
+
+  const batchSize = 64;
+  for (let i = 0; i < targets.length; i += batchSize) {
+    const batch = targets.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map(async (ip) => {
+        const [p9100, p631] = await Promise.all([
+          checkTcpPort(ip, 9100, timeoutMs),
+          checkTcpPort(ip, 631, timeoutMs),
+        ]);
+        if (!p9100 && !p631) return null;
+        const port = p9100 ? 9100 : 631;
+        return {
+          name: `Network Printer (${ip})`,
+          driverName: p9100 ? 'RAW TCP Printer (Port 9100)' : 'IPP Network Printer (Port 631)',
+          portName: `${ip}:${port}`,
+          connectionType: 'wifi' as const,
+          status: 'online' as const,
+          rawStatus: `Live on ${ip}:${port}`,
+          source: 'subnet_scan' as const,
+          ipAddress: ip,
+        };
+      })
+    );
+    for (const item of results) {
+      if (item) found.push(item);
+    }
+  }
+  return found;
+}
+
+export function parseNetworkPrinterTarget(systemName?: string | null, model?: string | null): { host: string; port: number } | null {
+  const combined = `${systemName || ''} ${model || ''}`;
+  const ipMatch = combined.match(/(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{2,5}))?/);
+  if (!ipMatch) return null;
+  const host = ipMatch[1];
+  const explicitPort = ipMatch[2] ? Number(ipMatch[2]) : undefined;
+  const port = explicitPort || (/631|ipp/i.test(combined) ? 631 : 9100);
+  return { host, port };
+}
+
+export async function sendRawToNetworkPrinter(host: string, port: number, payload: Buffer): Promise<void> {
+  if (port === 631) {
+    const uri = `ipp://${host}:631/ipp/print`;
+    const attrBuf = Buffer.concat([
+      Buffer.from([0x01, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x01]),
+      Buffer.from([0x47, 0x00, 0x12]),
+      Buffer.from('attributes-charset', 'ascii'),
+      Buffer.from([0x00, 0x05]),
+      Buffer.from('utf-8', 'ascii'),
+      Buffer.from([0x48, 0x00, 0x1b]),
+      Buffer.from('attributes-natural-language', 'ascii'),
+      Buffer.from([0x00, 0x05]),
+      Buffer.from('en-us', 'ascii'),
+      Buffer.from([0x45, 0x00, 0x0b]),
+      Buffer.from('printer-uri', 'ascii'),
+      Buffer.from([0x00, uri.length]),
+      Buffer.from(uri, 'ascii'),
+      Buffer.from([0x03]),
+    ]);
+    const body = Buffer.concat([attrBuf, payload]);
+    const res = await fetch(`http://${host}:631/ipp/print`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/ipp' },
+      body,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) {
+      throw new Error(`IPP printer rejected job (${res.status})`);
+    }
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const sock = net.connect({ host, port });
+    sock.setTimeout(6000);
+    sock.on('connect', () => {
+      sock.write(payload, (err) => {
+        if (err) {
+          sock.destroy();
+          reject(err);
+        } else {
+          sock.end(() => resolve());
+        }
+      });
+    });
+    sock.on('timeout', () => {
+      sock.destroy();
+      reject(new Error(`Printer connection timed out (${host}:${port})`));
+    });
+    sock.on('error', (err) => {
+      sock.destroy();
+      reject(err);
+    });
+  });
 }
 
 async function probeWindowsWifiInterface(): Promise<{
@@ -274,6 +385,83 @@ async function probeWindowsWifiInterface(): Promise<{
   }
 }
 
+async function probeWindowsBluetoothRegistry(): Promise<{
+  adapterOnline: boolean;
+  adapterName: string | null;
+  devices: PairedBluetoothCandidate[];
+}> {
+  const [enumOut, devsOut] = await Promise.all([
+    execFileAsync('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Enum\\BTH', '/s', '/f', 'MS_BTHBRB'], {
+      timeout: 1200,
+    })
+      .then((r) => r.stdout)
+      .catch(() => ''),
+    execFileAsync('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\BTHPORT\\Parameters\\Devices', '/v', 'Name', '/s'], {
+      timeout: 1200,
+    })
+      .then((r) => r.stdout)
+      .catch(() => ''),
+  ]);
+
+  const adapterOnline = /MS_BTHBRB/i.test(enumOut);
+  const descMatch = enumOut.match(/DeviceDesc\s+REG_SZ\s+([^\r\n]+)/i);
+  const adapterName = descMatch ? descMatch[1].split(';').pop()?.trim() || 'Windows Bluetooth Radio' : null;
+
+  const devices: PairedBluetoothCandidate[] = [];
+  const blocks = devsOut.split(/\r?\n\r?\n/);
+  for (const blk of blocks) {
+    const macMatch = blk.match(/Devices\\([0-9a-fA-F]{12})/i);
+    const hexMatch = blk.match(/Name\s+REG_BINARY\s+([0-9a-fA-F]+)/i);
+    if (!macMatch || !hexMatch) continue;
+    const rawName = Buffer.from(hexMatch[1], 'hex').toString('utf8').replace(/\0+$/, '').trim();
+    if (!rawName) continue;
+    const addr = macMatch[1].toUpperCase().match(/.{2}/g)?.join(':') || macMatch[1];
+    devices.push({
+      name: rawName,
+      address: addr,
+      likelyPrinter: isLikelyBluetoothPrinterName(rawName) && !isObviousEarbudOrAudio(rawName),
+    });
+  }
+
+  return { adapterOnline, adapterName, devices };
+}
+
+async function probeWindowsInstalledPrintersViaRegistry(): Promise<DetectedHardwarePrinter[]> {
+  try {
+    const { stdout } = await execFileAsync(
+      'reg',
+      ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Printers', '/s'],
+      { timeout: 1500 }
+    );
+    const results: DetectedHardwarePrinter[] = [];
+    const sections = stdout.split(/HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Print\\Printers\\/i);
+    for (const sec of sections.slice(1)) {
+      const firstLineEnd = sec.indexOf('\n');
+      const keyName = (firstLineEnd >= 0 ? sec.slice(0, firstLineEnd) : sec).trim();
+      if (!keyName || keyName.includes('\\')) continue;
+      const nameMatch = sec.match(/^\s*Name\s+REG_SZ\s+(.+)$/im);
+      const portMatch = sec.match(/^\s*Port\s+REG_SZ\s+(.+)$/im);
+      const driverMatch = sec.match(/^\s*Printer Driver\s+REG_SZ\s+(.+)$/im);
+      const name = (nameMatch ? nameMatch[1] : keyName).trim();
+      if (!name || isVirtualOrIgnoredQueue(name)) continue;
+      const port = portMatch ? portMatch[1].trim() : '';
+      const driver = driverMatch ? driverMatch[1].trim() : 'Windows Printer Driver';
+      results.push({
+        name,
+        driverName: driver,
+        portName: port,
+        connectionType: classifyPrinterPort(port, name),
+        status: 'online',
+        rawStatus: 'Installed',
+        source: 'os_spooler',
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 export async function discoverLiveHardwarePrinters(): Promise<{
   osProbeSupported: boolean;
   platform: string;
@@ -291,6 +479,7 @@ export async function discoverLiveHardwarePrinters(): Promise<{
     wifiSsid: null,
     wifiSignal: null,
     pairedBluetoothCount: 0,
+    pairedBluetoothDevices: [],
   };
 
   const pushUnique = (item: DetectedHardwarePrinter) => {
@@ -300,97 +489,40 @@ export async function discoverLiveHardwarePrinters(): Promise<{
     detected.push(item);
   };
 
-  const lanWifiPromise = discoverLanWifiPrinters(750).catch(() => []);
+  const lanWifiPromise = discoverLanWifiPrinters(800).catch(() => []);
+  const subnetScanPromise = scanLocalSubnetPrinters(240).catch(() => []);
 
   if (process.platform === 'win32') {
-    const [wifiInfo, psResult] = await Promise.all([
+    const [wifiInfo, btReg, regPrinters] = await Promise.all([
       probeWindowsWifiInterface(),
-      (async () => {
-        const psScript = [
-          '$printers = @(Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,WorkOffline);',
-          '$btAll = @();',
-          'try { $btAll = @(Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | Select-Object FriendlyName,InstanceId) } catch {};',
-          '@{ printers = $printers; btAll = $btAll } | ConvertTo-Json -Compress -Depth 3',
-        ].join(' ');
-        try {
-          const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {
-            timeout: 3500,
-          });
-          return JSON.parse(stdout.trim() || '{}') as {
-            printers?: Array<Record<string, unknown>>;
-            btAll?: Array<Record<string, unknown>>;
-          };
-        } catch {
-          return null;
-        }
-      })(),
+      probeWindowsBluetoothRegistry(),
+      probeWindowsInstalledPrintersViaRegistry(),
     ]);
 
+    osProbeSupported = true;
     availability.wifiConnected = wifiInfo.connected;
     availability.wifiSsid = wifiInfo.ssid;
     availability.wifiSignal = wifiInfo.signal;
+    availability.bluetoothAdapterOnline = btReg.adapterOnline || btReg.devices.length > 0;
+    availability.bluetoothAdapterName = btReg.adapterName;
+    availability.pairedBluetoothDevices = btReg.devices;
+    availability.pairedBluetoothCount = btReg.devices.length;
 
-    if (psResult) {
-      osProbeSupported = true;
-      const queues = Array.isArray(psResult.printers)
-        ? psResult.printers
-        : psResult.printers
-        ? [psResult.printers]
-        : [];
-      for (const q of queues) {
-        const name = String(q.Name || '').trim();
-        if (!name || isVirtualOrIgnoredQueue(name)) continue;
-        const portName = String(q.PortName || '');
-        const workOffline = Boolean(q.WorkOffline);
-        const statusCode = Number(q.PrinterStatus ?? 0);
-        const isOnline = !workOffline && (statusCode === 0 || statusCode === 3);
+    for (const q of regPrinters) {
+      pushUnique(q);
+    }
+    for (const btDev of btReg.devices) {
+      if (btDev.likelyPrinter) {
         pushUnique({
-          name,
-          driverName: String(q.DriverName || 'Printer Driver'),
-          portName,
-          connectionType: classifyPrinterPort(portName, name),
-          status: isOnline ? 'online' : 'offline',
-          rawStatus: workOffline ? 'Offline' : statusCode === 0 ? 'Ready' : `Status ${statusCode}`,
-          source: 'os_spooler',
+          name: btDev.name,
+          driverName: 'Bluetooth Paired Printer',
+          portName: btDev.address,
+          connectionType: 'bluetooth',
+          status: 'online',
+          rawStatus: 'Paired & Ready',
+          source: 'os_bluetooth',
         });
       }
-
-      const btList = Array.isArray(psResult.btAll)
-        ? psResult.btAll
-        : psResult.btAll
-        ? [psResult.btAll]
-        : [];
-
-      const pairedDevs = new Set<string>();
-      for (const b of btList) {
-        const name = String(b.FriendlyName || '').trim();
-        const instanceId = String(b.InstanceId || '').trim();
-        if (!name) continue;
-        if (/^usb\\/i.test(instanceId) || /bluetooth/i.test(name) && /intel|realtek|qualcomm|mediatek|broadcom|wireless|adapter|radio/i.test(name)) {
-          availability.bluetoothAdapterOnline = true;
-          if (!availability.bluetoothAdapterName) availability.bluetoothAdapterName = name;
-          continue;
-        }
-        if (/bth\\ms_bthbrb|bth\\ms_bthle/i.test(instanceId)) {
-          availability.bluetoothAdapterOnline = true;
-          continue;
-        }
-        if (!isBluetoothSystemNode(name, instanceId) && !isBluetoothAudioOrInput(name, instanceId)) {
-          pairedDevs.add(name.toLowerCase());
-        }
-        if (isLikelyBluetoothPrinter(name, instanceId)) {
-          pushUnique({
-            name,
-            driverName: 'Bluetooth Paired Printer',
-            portName: instanceId || name,
-            connectionType: 'bluetooth',
-            status: 'online',
-            rawStatus: 'Paired & Ready',
-            source: 'os_bluetooth',
-          });
-        }
-      }
-      availability.pairedBluetoothCount = pairedDevs.size;
     }
   } else if (process.env.VERCEL !== '1') {
     try {
@@ -422,8 +554,8 @@ export async function discoverLiveHardwarePrinters(): Promise<{
     }
   }
 
-  const lanWifi = await lanWifiPromise;
-  for (const w of lanWifi) {
+  const [lanWifi, subnetPrinters] = await Promise.all([lanWifiPromise, subnetScanPromise]);
+  for (const w of [...lanWifi, ...subnetPrinters]) {
     pushUnique(w);
   }
 

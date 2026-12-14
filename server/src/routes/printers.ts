@@ -1,13 +1,19 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { printerSchema } from '@smartprint/shared';
+import { buildJobTicketEscPos, buildTestPrintEscPos, printerSchema } from '@smartprint/shared';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { assertShopAccess, requirePrintAgent, requireRole } from '../middleware/auth.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { createNotification } from '../services/notificationService.js';
-import { discoverLiveHardwarePrinters, probeNetworkPrinterIp } from '../services/printerDiscovery.js';
-import { createSignedAccessUrl } from '../services/storageService.js';
+import {
+  discoverLiveHardwarePrinters,
+  parseNetworkPrinterTarget,
+  probeNetworkPrinterIp,
+  sendRawToNetworkPrinter,
+} from '../services/printerDiscovery.js';
+import { logPrinterEvent } from '../services/printerLogger.js';
+import { createSignedAccessUrl, downloadPrivateObject } from '../services/storageService.js';
 
 export const printersRouter = Router();
 
@@ -30,7 +36,35 @@ printersRouter.post('/:shopId/verify-wifi-ip', requireRole('super_admin', 'admin
     if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
     const { ip } = z.object({ ip: z.string().trim().min(7).max(64) }).parse(req.body);
     const check = await probeNetworkPrinterIp(ip);
+    if (!check.reachable) {
+      logPrinterEvent('warn', 'verify-wifi-ip', `Wi-Fi IP ${ip} unreachable on ports 9100/631/515`, { shopId, ip });
+    }
     res.json(check);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Log hardware / browser WebBluetooth / WebUSB printer error to server log file
+printersRouter.post('/:shopId/log-error', requireRole('super_admin', 'admin', 'staff'), async (req, res, next) => {
+  try {
+    const shopId = String(req.params.shopId);
+    if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
+    const body = z
+      .object({
+        context: z.string().max(80),
+        message: z.string().max(1000),
+        connectionType: z.string().max(40).optional(),
+        printerName: z.string().max(120).optional(),
+      })
+      .parse(req.body);
+    logPrinterEvent('error', body.context, body.message, {
+      shopId,
+      connectionType: body.connectionType,
+      printerName: body.printerName,
+      actorId: req.authUser!.id,
+    });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -135,7 +169,29 @@ printersRouter.delete('/:shopId/:printerId', requireRole('super_admin', 'admin')
   }
 });
 
-// Test print check
+// Disconnect a printer cleanly (clears active default status without deleting device record)
+printersRouter.post('/:shopId/:printerId/disconnect', requireRole('super_admin', 'admin', 'staff'), async (req, res, next) => {
+  try {
+    const shopId = String(req.params.shopId);
+    const printerId = String(req.params.printerId);
+    if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('printers')
+      .update({ status: 'offline', is_default: false })
+      .eq('id', printerId)
+      .eq('shop_id', shopId)
+      .select('*')
+      .single();
+    if (error || !data) throw new AppError(error?.message ?? 'Printer not found', 404);
+    logPrinterEvent('info', 'disconnect', `Disconnected printer ${data.name}`, { shopId, printerId });
+    res.json({ printer: data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Test print check — delivers live ESC/POS receipt to TCP network printers or returns ESC/POS payload for BLE/USB
 printersRouter.post('/:shopId/:printerId/test-print', requireRole('super_admin', 'admin'), async (req, res, next) => {
   try {
     const shopId = String(req.params.shopId);
@@ -143,13 +199,34 @@ printersRouter.post('/:shopId/:printerId/test-print', requireRole('super_admin',
     if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
     const supabase = getSupabaseAdmin();
 
-    const { data: printer } = await supabase
-      .from('printers')
-      .select('*')
-      .eq('id', printerId)
-      .eq('shop_id', shopId)
-      .single();
+    const [{ data: printer }, { data: shop }] = await Promise.all([
+      supabase.from('printers').select('*').eq('id', printerId).eq('shop_id', shopId).single(),
+      supabase.from('shops').select('name,public_slug').eq('id', shopId).single(),
+    ]);
     if (!printer) throw new AppError('Printer not found', 404);
+
+    const escPosBytes = buildTestPrintEscPos({
+      shopName: shop?.name || 'Express Print',
+      printerName: printer.name,
+      connectionType: printer.connection_type,
+      qrUrl: shop?.public_slug ? `https://expressprint.app/print/shop/${shop.public_slug}` : undefined,
+    });
+
+    let deliveredByServer = false;
+    const netTarget = parseNetworkPrinterTarget(printer.system_printer_name, printer.model);
+    if (netTarget && process.env.VERCEL !== '1') {
+      try {
+        await sendRawToNetworkPrinter(netTarget.host, netTarget.port, Buffer.from(escPosBytes));
+        deliveredByServer = true;
+      } catch (err) {
+        logPrinterEvent('error', 'test-print', `Network test print failed for ${printer.name}`, {
+          host: netTarget.host,
+          port: netTarget.port,
+          error: (err as Error).message,
+        });
+        throw new AppError(`Printer "${printer.name}" (${netTarget.host}:${netTarget.port}) failed: ${(err as Error).message}`, 502);
+      }
+    }
 
     await supabase
       .from('printers')
@@ -163,22 +240,17 @@ printersRouter.post('/:shopId/:printerId/test-print', requireRole('super_admin',
       action: 'printer.test_print',
       targetType: 'printer',
       targetId: printerId,
-      details: { connection_type: printer.connection_type },
+      details: { connection_type: printer.connection_type, deliveredByServer },
       ipAddress: req.ip,
     });
 
-    const modeLabels: Record<string, string> = {
-      local_agent: `Test print signal recorded for "${printer.name}". Ensure the local print agent is running to output hardware test page.`,
-      bluetooth: `Bluetooth printer "${printer.name}" verified. Ready for wireless Bluetooth/OS print dispatch.`,
-      wifi: `Wi-Fi printer "${printer.name}" verified. Ready for wireless network print dispatch.`,
-      wifi_direct: `Wi-Fi Direct printer "${printer.name}" verified. Ready for direct wireless print dispatch.`,
-    };
-
     res.json({
       ok: true,
-      message:
-        modeLabels[printer.connection_type] ??
-        `Printer "${printer.name}" verified. Ready for approved job dispatch.`,
+      deliveredByServer,
+      escPosBase64: Buffer.from(escPosBytes).toString('base64'),
+      message: deliveredByServer
+        ? `ESC/POS test receipt printed directly on "${printer.name}" (${netTarget!.host}:${netTarget!.port}).`
+        : `ESC/POS test print prepared for "${printer.name}".`,
     });
   } catch (err) {
     next(err);
@@ -291,12 +363,47 @@ printersRouter.post('/dispatch/:jobId', requireRole('super_admin', 'admin', 'sta
       ipAddress: req.ip,
     });
 
-    const printablePdfUrl = await createSignedAccessUrl(approval.approved_preview_path || job.preview_path);
+    const previewPath = approval.approved_preview_path || job.preview_path;
+    const printablePdfUrl = await createSignedAccessUrl(previewPath);
+    const { data: shopInfo } = await supabase.from('shops').select('name').eq('id', job.shop_id).single();
+
+    const ticketEscPos = buildJobTicketEscPos({
+      shopName: shopInfo?.name || 'Express Print',
+      jobNumber: job.job_number,
+      customerName: job.customer_name,
+      fileName: job.file_name,
+      paperSize: job.paper_size,
+      copies: job.copies,
+      colourMode: job.colour_mode,
+    });
+
+    let deliveredByServer = false;
+    const netTarget = parseNetworkPrinterTarget(printer.system_printer_name, printer.model);
+    if (netTarget && process.env.VERCEL !== '1') {
+      try {
+        if (netTarget.port === 631 && previewPath) {
+          const pdfBuf = await downloadPrivateObject(previewPath);
+          await sendRawToNetworkPrinter(netTarget.host, 631, pdfBuf);
+        } else {
+          await sendRawToNetworkPrinter(netTarget.host, netTarget.port, Buffer.from(ticketEscPos));
+        }
+        deliveredByServer = true;
+      } catch (err) {
+        logPrinterEvent('error', 'dispatch-network', `Network direct print failed for ${job.job_number}`, {
+          printer: printer.name,
+          host: netTarget.host,
+          port: netTarget.port,
+          error: (err as Error).message,
+        });
+      }
+    }
 
     res.json({
       queueItem: queueRow,
       printer,
       printablePdfUrl,
+      deliveredByServer,
+      escPosTicketBase64: Buffer.from(ticketEscPos).toString('base64'),
       mode: printer.connection_type,
     });
   } catch (err) {

@@ -122,61 +122,84 @@ export function AdminDashboard({
   );
   const printers = printersData?.printers ?? [];
   const onlinePrinters = printers.filter((p) => p.status === 'online').length;
-  const defaultPrinter = printers.find((p) => p.is_default && p.status === 'online') ?? printers.find((p) => p.is_default) ?? printers[0];
+  const defaultPrinter =
+    printers.find((p) => p.is_default && p.status === 'online' && p.connection_type !== 'virtual_pdf') ??
+    printers.find((p) => p.status === 'online' && p.connection_type !== 'virtual_pdf');
   const canApprove = user?.role === 'super_admin' || user?.role === 'admin';
-  const canDispatch = Boolean(defaultPrinter && (user?.canPrintApproved || canApprove));
+  const canDispatch = Boolean(user?.canPrintApproved || canApprove);
 
   const handleQuickApprove = async (job: PrintJob, andPrint: boolean) => {
     if (andPrint && !defaultPrinter) {
-      toast({ title: 'No printer connected yet', description: 'Connect Bluetooth, Wi-Fi, or USB printer first.', tone: 'warning' });
+      toast({
+        title: 'No printer connected',
+        description: 'Connect a Bluetooth, Wi-Fi, or USB printer first.',
+        tone: 'warning',
+      });
       navigate('/admin/printers');
       return;
     }
     setBusyJobId(job.id);
     try {
-      const targetPrinterId = andPrint ? job.selected_printer_id || defaultPrinter?.id : undefined;
-      await submitAdminApproval({ jobId: job.id, printerId: targetPrinterId });
+      const targetPrinterId = andPrint ? defaultPrinter?.id : undefined;
+      await submitAdminApproval({
+        jobId: job.id,
+        shopId,
+        printerId: targetPrinterId,
+        copies: job.copies,
+        duplex: Boolean(job.print_settings?.duplex),
+        jobNumber: job.job_number,
+      });
       toast({
         title: andPrint
-          ? `${job.job_number} approved & sent to printer!`
+          ? `${job.job_number} approved & sent to ${defaultPrinter?.name}!`
           : `${job.job_number} approved — proceed to Print Step`,
         tone: 'success',
       });
       navigate(andPrint ? `/admin/queue?dispatched=${job.id}` : `/admin/queue?approved=${job.id}`);
     } catch (err) {
-      toast({ title: 'Action failed', description: (err as Error).message, tone: 'error' });
+      toast({ title: 'Print failed', description: (err as Error).message, tone: 'error' });
     } finally {
       setBusyJobId(null);
     }
   };
 
   const handleQuickDispatch = async (job: PrintJob) => {
-    const printerId = job.selected_printer_id || defaultPrinter?.id;
+    const printerId = defaultPrinter?.id;
     if (!printerId) {
-      navigate(`/admin/queue?approved=${job.id}`);
+      toast({
+        title: 'No printer connected',
+        description: 'Connect a Bluetooth, Wi-Fi, or USB printer first.',
+        tone: 'warning',
+      });
+      navigate('/admin/printers');
       return;
     }
     setBusyJobId(job.id);
     try {
       const res = await apiFetch<{
         printablePdfUrl?: string;
+        deliveredByServer?: boolean;
+        escPosTicketBase64?: string | null;
         mode: string;
         printer?: { name?: string; system_printer_name?: string | null; connection_type?: string };
       }>(`/printers/dispatch/${job.id}`, {
         method: 'POST',
         body: JSON.stringify({ printerId }),
       });
-      toast({ title: `Dispatched ${job.job_number} to printer`, tone: 'success' });
-      if (res.mode !== 'local_agent' && res.printablePdfUrl) {
-        void triggerDirectPrint(res.printablePdfUrl, {
+      if (res.mode !== 'local_agent' && (res.printablePdfUrl || res.deliveredByServer)) {
+        await triggerDirectPrint(res.printablePdfUrl || '', {
+          shopId,
           printerName: res.printer?.name,
           systemPrinterName: res.printer?.system_printer_name,
           connectionType: res.printer?.connection_type || res.mode,
+          deliveredByServer: res.deliveredByServer,
+          escPosTicketBase64: res.escPosTicketBase64,
           copies: job.copies,
           duplex: Boolean(job.print_settings?.duplex),
           jobNumber: job.job_number,
         });
       }
+      toast({ title: `Sent ${job.job_number} directly to ${res.printer?.name || 'printer'}`, tone: 'success' });
       navigate(`/admin/queue?dispatched=${job.id}`);
     } catch (err) {
       toast({ title: 'Print failed', description: (err as Error).message, tone: 'error' });

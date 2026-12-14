@@ -20,8 +20,12 @@ export const QUICK_REVIEW_REASONS = [
  */
 export async function submitAdminApproval(params: {
   jobId: string;
+  shopId?: string;
   printerId?: string;
   notes?: string;
+  copies?: number;
+  duplex?: boolean;
+  jobNumber?: string;
 }): Promise<ReviewDecisionResult> {
   await apiFetch(`/jobs/${params.jobId}/review`, {
     method: 'POST',
@@ -37,6 +41,8 @@ export async function submitAdminApproval(params: {
 
   const dispatchRes = await apiFetch<{
     printablePdfUrl?: string;
+    deliveredByServer?: boolean;
+    escPosTicketBase64?: string | null;
     mode: string;
     printer?: { name?: string; system_printer_name?: string | null; connection_type?: string };
   }>(
@@ -47,11 +53,17 @@ export async function submitAdminApproval(params: {
     }
   );
 
-  if (dispatchRes.mode !== 'local_agent' && dispatchRes.printablePdfUrl) {
-    void triggerDirectPrint(dispatchRes.printablePdfUrl, {
+  if (dispatchRes.mode !== 'local_agent' && (dispatchRes.printablePdfUrl || dispatchRes.deliveredByServer)) {
+    await triggerDirectPrint(dispatchRes.printablePdfUrl || '', {
+      shopId: params.shopId,
       printerName: dispatchRes.printer?.name,
       systemPrinterName: dispatchRes.printer?.system_printer_name,
       connectionType: dispatchRes.printer?.connection_type || dispatchRes.mode,
+      deliveredByServer: dispatchRes.deliveredByServer,
+      escPosTicketBase64: dispatchRes.escPosTicketBase64,
+      copies: params.copies,
+      duplex: params.duplex,
+      jobNumber: params.jobNumber,
     });
   }
 

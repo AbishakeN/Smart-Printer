@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { ActivePrinterProvider } from '@/hooks/useActivePrinter';
 import { ThemeProvider } from '@/hooks/useTheme';
 import { ToastProvider } from '@/hooks/useToast';
 import { ShopDisplayKiosk } from '@/pages/ShopDisplayKiosk';
@@ -109,7 +110,8 @@ export function App() {
       <MotionConfig reducedMotion="user">
         <ThemeProvider>
           <AuthProvider>
-            <ToastProvider>
+            <ActivePrinterProvider>
+              <ToastProvider>
               <BrowserRouter>
                 <Suspense
                   fallback={
@@ -276,7 +278,8 @@ export function App() {
             </Routes>
                 </Suspense>
               </BrowserRouter>
-            </ToastProvider>
+              </ToastProvider>
+            </ActivePrinterProvider>
           </AuthProvider>
         </ThemeProvider>
       </MotionConfig>

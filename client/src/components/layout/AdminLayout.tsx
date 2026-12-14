@@ -24,6 +24,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import type { NotificationItem } from '@smartprint/shared';
+import { useActivePrinter } from '@/hooks/useActivePrinter';
 import { useAuth } from '@/hooks/useAuth';
 import { ThemeToggle } from '@/hooks/useTheme';
 import { apiFetch } from '@/lib/api';
@@ -63,6 +64,7 @@ export function AdminLayout({
   children: React.ReactNode;
 }) {
   const { user, signOut } = useAuth();
+  const { activePrinter, disconnectActivePrinter } = useActivePrinter();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -256,6 +258,41 @@ export function AdminLayout({
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3">
+              {/* Global Active Printer Status Indicator & Disconnect */}
+              <div className="hidden items-center gap-1.5 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 py-1.5 text-xs sm:flex">
+                <span
+                  className={cn(
+                    'h-2 w-2 rounded-full',
+                    activePrinter ? 'bg-emerald-500' : 'bg-amber-500'
+                  )}
+                />
+                {activePrinter ? (
+                  <>
+                    <Link
+                      to="/admin/printers"
+                      className="max-w-[140px] truncate font-semibold text-[var(--color-text-primary)] hover:underline"
+                      title={`${activePrinter.name} (${activePrinter.connection_type})`}
+                    >
+                      {activePrinter.name}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => void disconnectActivePrinter()}
+                      className="ml-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-error-text)] hover:bg-[var(--color-error-soft)]"
+                    >
+                      Disconnect
+                    </button>
+                  </>
+                ) : (
+                  <Link
+                    to="/admin/printers"
+                    className="font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-primary)]"
+                  >
+                    No printer connected
+                  </Link>
+                )}
+              </div>
+
               {/* Top Search */}
               <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
                 <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--color-text-secondary)]" />

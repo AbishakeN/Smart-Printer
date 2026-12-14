@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Printer, CheckCircle2, XCircle, ExternalLink, Search, Inbox, ArrowRight } from 'lucide-react';
 import type { PrintJob, Printer as PrinterType } from '@smartprint/shared';
@@ -36,6 +36,7 @@ const PAGE_SIZE = 10;
 export function PrintQueuePage() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const approvedJobId = searchParams.get('approved');
   const dispatchedJobId = searchParams.get('dispatched');
@@ -66,42 +67,59 @@ export function PrintQueuePage() {
   });
 
   const printers = printersData?.printers ?? [];
-  const defaultPrinter = printers.find((p) => p.is_default) ?? printers[0];
+  const onlineHardwarePrinters = printers.filter(
+    (p) => p.status === 'online' && p.connection_type !== 'virtual_pdf'
+  );
+  const defaultPrinter =
+    onlineHardwarePrinters.find((p) => p.is_default) ?? onlineHardwarePrinters[0];
 
   const handleDispatch = async (job: PrintJob) => {
-    const printerId = selectedPrinterByJob[job.id] || job.selected_printer_id || defaultPrinter?.id;
-    if (!printerId) {
-      toast({ title: 'No printer configured', tone: 'warning' });
+    const chosenId = selectedPrinterByJob[job.id];
+    const targetPrinter =
+      (chosenId ? onlineHardwarePrinters.find((p) => p.id === chosenId) : undefined) ??
+      defaultPrinter;
+    if (!targetPrinter) {
+      toast({
+        title: 'No printer connected',
+        description: 'Connect a Bluetooth, Wi-Fi, or USB printer first.',
+        tone: 'warning',
+      });
+      navigate('/admin/printers');
       return;
     }
     try {
       const res = await apiFetch<{
         printablePdfUrl?: string;
+        deliveredByServer?: boolean;
+        escPosTicketBase64?: string | null;
         mode: string;
         printer?: { name?: string; system_printer_name?: string | null; connection_type?: string };
       }>(
         `/printers/dispatch/${job.id}`,
         {
           method: 'POST',
-          body: JSON.stringify({ printerId }),
+          body: JSON.stringify({ printerId: targetPrinter.id }),
         }
       );
-      toast({ title: `Sent ${job.job_number} to printer`, tone: 'success' });
-      if (res.mode !== 'local_agent' && res.printablePdfUrl) {
-        void triggerDirectPrint(res.printablePdfUrl, {
+      if (res.mode !== 'local_agent' && (res.printablePdfUrl || res.deliveredByServer)) {
+        await triggerDirectPrint(res.printablePdfUrl || '', {
+          shopId,
           printerName: res.printer?.name,
           systemPrinterName: res.printer?.system_printer_name,
           connectionType: res.printer?.connection_type || res.mode,
+          deliveredByServer: res.deliveredByServer,
+          escPosTicketBase64: res.escPosTicketBase64,
           copies: job.copies,
           duplex: Boolean(job.print_settings?.duplex),
           jobNumber: job.job_number,
         });
       }
+      toast({ title: `Sent ${job.job_number} directly to ${targetPrinter.name}`, tone: 'success' });
       setSearchParams({ dispatched: job.id }, { replace: true });
       refetchJobs();
       refetchQueue();
     } catch (err) {
-      toast({ title: 'Dispatch failed', description: (err as Error).message, tone: 'error' });
+      toast({ title: 'Print failed', description: (err as Error).message, tone: 'error' });
     }
   };
 
@@ -364,28 +382,35 @@ export function PrintQueuePage() {
                               size="sm"
                               variant="outline"
                               onClick={async () => {
+                                if (!q.printers || q.printers.status !== 'online' || q.printers.connection_type === 'virtual_pdf') {
+                                  toast({ title: 'No printer connected', tone: 'warning' });
+                                  navigate('/admin/printers');
+                                  return;
+                                }
                                 try {
                                   const res = await apiFetch<{ signedUrl: string | null }>(
                                     `/jobs/${q.job_id}/preview-pdf`
                                   );
                                   if (res.signedUrl) {
                                     await triggerDirectPrint(res.signedUrl, {
-                                      printerName: q.printers?.name,
-                                      systemPrinterName: q.printers?.system_printer_name,
-                                      connectionType: q.printers?.connection_type,
+                                      shopId,
+                                      printerName: q.printers.name,
+                                      systemPrinterName: q.printers.system_printer_name,
+                                      connectionType: q.printers.connection_type,
                                       copies: q.print_jobs.copies,
                                       duplex: Boolean(q.print_jobs.print_settings?.duplex),
                                       jobNumber: q.print_jobs.job_number,
                                     });
+                                    toast({ title: `Sent directly to ${q.printers.name}`, tone: 'success' });
                                   } else {
                                     toast({ title: 'Printable PDF not ready yet', tone: 'warning' });
                                   }
                                 } catch (err) {
-                                  toast({ title: 'Could not open print dialog', description: (err as Error).message, tone: 'error' });
+                                  toast({ title: 'Direct print failed', description: (err as Error).message, tone: 'error' });
                                 }
                               }}
                             >
-                              <Printer className="h-3.5 w-3.5" /> Print Dialog
+                              <Printer className="h-3.5 w-3.5" /> Print Again
                             </Button>
                             <Button
                               size="sm"
