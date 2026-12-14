@@ -88,7 +88,7 @@ async function bootstrap() {
   }
   console.log('Seeded 10 configurable printing services.');
 
-  // 4. Ensure default virtual/local printer entry
+  // 4. Ensure browser print fallback entry only (no fake hardware printers)
   const { data: existingPrinters } = await supabase
     .from('printers')
     .select('*')
@@ -98,30 +98,12 @@ async function bootstrap() {
     await supabase.from('printers').insert([
       {
         shop_id: shop.id,
-        name: 'Shop Counter Laser Printer (Local Agent)',
-        model: 'HP LaserJet Pro MFP',
-        connection_type: 'local_agent',
-        system_printer_name: 'Default',
-        default_paper_size: 'A4',
-        is_default: true,
-        status: 'online',
-        capabilities: {
-          paperSizes: ['A4', 'A5', 'LETTER', 'LEGAL', 'ID_CARD'],
-          supportsColour: true,
-          supportsDuplex: true,
-          supportsBorderless: false,
-          supportedFormats: ['pdf', 'png', 'jpg'],
-          maxDpi: 1200,
-        },
-      },
-      {
-        shop_id: shop.id,
-        name: 'Shop Admin Browser / PDF Spooler',
-        model: 'Browser Print Bridge',
+        name: 'Browser Print Dialog',
+        model: 'System / AirPrint / OS Printer Dialog',
         connection_type: 'virtual_pdf',
         system_printer_name: 'Browser Print Dialog',
         default_paper_size: 'A4',
-        is_default: false,
+        is_default: true,
         status: 'online',
         capabilities: {
           paperSizes: ['A4', 'A3', 'A5', 'LETTER', 'LEGAL', 'PHOTO_4X6', 'PHOTO_5X7', 'ID_CARD', 'CUSTOM'],
@@ -133,7 +115,7 @@ async function bootstrap() {
         },
       },
     ]);
-    console.log('Seeded default shop printers.');
+    console.log('Seeded browser print dialog fallback.');
   }
 
   // 5. Create Super Admin user in Supabase Auth + Profile

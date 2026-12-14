@@ -158,13 +158,24 @@ export function AdminDashboard({
     }
     setBusyJobId(job.id);
     try {
-      const res = await apiFetch<{ printablePdfUrl?: string; mode: string }>(`/printers/dispatch/${job.id}`, {
+      const res = await apiFetch<{
+        printablePdfUrl?: string;
+        mode: string;
+        printer?: { name?: string; system_printer_name?: string | null; connection_type?: string };
+      }>(`/printers/dispatch/${job.id}`, {
         method: 'POST',
         body: JSON.stringify({ printerId }),
       });
       toast({ title: `Dispatched ${job.job_number} to printer`, tone: 'success' });
       if (res.mode !== 'local_agent' && res.printablePdfUrl) {
-        void triggerDirectPrint(res.printablePdfUrl);
+        void triggerDirectPrint(res.printablePdfUrl, {
+          printerName: res.printer?.name,
+          systemPrinterName: res.printer?.system_printer_name,
+          connectionType: res.printer?.connection_type || res.mode,
+          copies: job.copies,
+          duplex: Boolean(job.print_settings?.duplex),
+          jobNumber: job.job_number,
+        });
       }
       navigate(`/admin/queue?dispatched=${job.id}`);
     } catch (err) {

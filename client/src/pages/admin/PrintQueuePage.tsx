@@ -75,7 +75,11 @@ export function PrintQueuePage() {
       return;
     }
     try {
-      const res = await apiFetch<{ printablePdfUrl?: string; mode: string }>(
+      const res = await apiFetch<{
+        printablePdfUrl?: string;
+        mode: string;
+        printer?: { name?: string; system_printer_name?: string | null; connection_type?: string };
+      }>(
         `/printers/dispatch/${job.id}`,
         {
           method: 'POST',
@@ -84,7 +88,14 @@ export function PrintQueuePage() {
       );
       toast({ title: `Sent ${job.job_number} to printer`, tone: 'success' });
       if (res.mode !== 'local_agent' && res.printablePdfUrl) {
-        void triggerDirectPrint(res.printablePdfUrl);
+        void triggerDirectPrint(res.printablePdfUrl, {
+          printerName: res.printer?.name,
+          systemPrinterName: res.printer?.system_printer_name,
+          connectionType: res.printer?.connection_type || res.mode,
+          copies: job.copies,
+          duplex: Boolean(job.print_settings?.duplex),
+          jobNumber: job.job_number,
+        });
       }
       setSearchParams({ dispatched: job.id }, { replace: true });
       refetchJobs();
@@ -358,7 +369,14 @@ export function PrintQueuePage() {
                                     `/jobs/${q.job_id}/preview-pdf`
                                   );
                                   if (res.signedUrl) {
-                                    await triggerDirectPrint(res.signedUrl);
+                                    await triggerDirectPrint(res.signedUrl, {
+                                      printerName: q.printers?.name,
+                                      systemPrinterName: q.printers?.system_printer_name,
+                                      connectionType: q.printers?.connection_type,
+                                      copies: q.print_jobs.copies,
+                                      duplex: Boolean(q.print_jobs.print_settings?.duplex),
+                                      jobNumber: q.print_jobs.job_number,
+                                    });
                                   } else {
                                     toast({ title: 'Printable PDF not ready yet', tone: 'warning' });
                                   }

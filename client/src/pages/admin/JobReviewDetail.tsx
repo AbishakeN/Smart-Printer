@@ -229,7 +229,11 @@ export function JobReviewDetail() {
     }
     setBusy(true);
     try {
-      const res = await apiFetch<{ printablePdfUrl?: string; mode: string }>(
+      const res = await apiFetch<{
+        printablePdfUrl?: string;
+        mode: string;
+        printer?: { name?: string; system_printer_name?: string | null; connection_type?: string };
+      }>(
         `/printers/dispatch/${job.id}`,
         {
           method: 'POST',
@@ -238,7 +242,14 @@ export function JobReviewDetail() {
       );
       toast({ title: 'Print job dispatched!', tone: 'success' });
       if (res.mode !== 'local_agent' && res.printablePdfUrl) {
-        void triggerDirectPrint(res.printablePdfUrl);
+        void triggerDirectPrint(res.printablePdfUrl, {
+          printerName: res.printer?.name,
+          systemPrinterName: res.printer?.system_printer_name,
+          connectionType: res.printer?.connection_type || res.mode,
+          copies: printSettings.copies,
+          duplex: Boolean(printSettings.duplex),
+          jobNumber: job.job_number,
+        });
       }
       navigate(`/admin/queue?dispatched=${job.id}`);
     } catch (err) {

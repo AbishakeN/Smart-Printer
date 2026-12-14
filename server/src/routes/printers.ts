@@ -1,5 +1,3 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { Router } from 'express';
 import { z } from 'zod';
 import { printerSchema } from '@smartprint/shared';
@@ -8,115 +6,18 @@ import { assertShopAccess, requirePrintAgent, requireRole } from '../middleware/
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { createNotification } from '../services/notificationService.js';
+import { discoverLiveHardwarePrinters } from '../services/printerDiscovery.js';
 import { createSignedAccessUrl } from '../services/storageService.js';
-
-const execFileAsync = promisify(execFile);
 
 export const printersRouter = Router();
 
-// Probe real locally connected USB / Wi-Fi / Bluetooth OS printers
+// Probe real locally connected USB / Wi-Fi / Bluetooth OS & LAN printers
 printersRouter.post('/:shopId/probe', requireRole('super_admin', 'admin'), async (req, res, next) => {
   try {
     const shopId = String(req.params.shopId);
     if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
-
-    const detected: Array<{
-      name: string;
-      driverName: string;
-      portName: string;
-      connectionType: 'usb' | 'wifi' | 'bluetooth';
-      status: string;
-    }> = [];
-    let osProbeSupported = false;
-
-    const classifyPort = (port: string, name: string): 'usb' | 'wifi' | 'bluetooth' => {
-      const p = `${port} ${name}`.toLowerCase();
-      if (p.includes('bth') || p.includes('bluetooth')) return 'bluetooth';
-      if (p.includes('usb')) return 'usb';
-      if (
-        p.includes('wsd') ||
-        p.includes('ip_') ||
-        p.includes('tcp') ||
-        p.includes('http') ||
-        p.includes('ipp') ||
-        p.includes('wi-fi') ||
-        p.includes('wifi') ||
-        /\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/.test(p)
-      ) {
-        return 'wifi';
-      }
-      return 'usb';
-    };
-
-    if (process.platform === 'win32') {
-      try {
-        const psScript = [
-          '$printers = @(Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus);',
-          '$bt = @();',
-          'try { $bt = @(Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -and $_.FriendlyName -notmatch "Enumerator|Adapter|Radio|Transport|AVCTP|Service|Protocol" } | Select-Object @{N="Name";E={$_.FriendlyName}},@{N="DriverName";E={"Bluetooth Paired Device"}},@{N="PortName";E={"BTH:" + $_.InstanceId}},@{N="PrinterStatus";E={"Online"}}) } catch {};',
-          '@{ printers = $printers; bt = $bt } | ConvertTo-Json -Compress -Depth 3',
-        ].join(' ');
-        const { stdout } = await execFileAsync(
-          'powershell.exe',
-          ['-NoProfile', '-Command', psScript],
-          { timeout: 3500 }
-        );
-        osProbeSupported = true;
-        const parsed = JSON.parse(stdout.trim() || '{}') as {
-          printers?: Array<Record<string, unknown>>;
-          bt?: Array<Record<string, unknown>>;
-        };
-        const rawList = [
-          ...(Array.isArray(parsed.printers) ? parsed.printers : parsed.printers ? [parsed.printers] : []),
-          ...(Array.isArray(parsed.bt) ? parsed.bt : parsed.bt ? [parsed.bt] : []),
-        ];
-        const seenNames = new Set<string>();
-        for (const item of rawList) {
-          const printerName = String(item.Name || '').trim();
-          if (!printerName || /microsoft print to pdf|onenote|xps|fax/i.test(printerName)) continue;
-          const portName = String(item.PortName || '');
-          const connType =
-            String(item.DriverName || '').includes('Bluetooth') ? 'bluetooth' : classifyPort(portName, printerName);
-          const dedupKey = `${connType}:${printerName.toLowerCase()}`;
-          if (seenNames.has(dedupKey)) continue;
-          seenNames.add(dedupKey);
-          detected.push({
-            name: printerName,
-            driverName: String(item.DriverName || 'Printer Driver'),
-            portName,
-            connectionType: connType,
-            status: String(item.PrinterStatus || 'Normal'),
-          });
-        }
-      } catch {
-        osProbeSupported = false;
-      }
-    } else {
-      try {
-        const { stdout } = await execFileAsync('lpstat', ['-p'], { timeout: 2500 });
-        osProbeSupported = true;
-        for (const line of stdout.split('\n')) {
-          const m = line.match(/^printer\s+(\S+)\s+(.*)$/i);
-          if (m) {
-            detected.push({
-              name: m[1],
-              driverName: 'CUPS Printer',
-              portName: 'system',
-              connectionType: classifyPort(m[2], m[1]),
-              status: m[2].includes('idle') ? 'Normal' : m[2].trim(),
-            });
-          }
-        }
-      } catch {
-        osProbeSupported = false;
-      }
-    }
-
-    res.json({
-      osProbeSupported,
-      platform: process.platform,
-      detected,
-    });
+    const result = await discoverLiveHardwarePrinters();
+    res.json(result);
   } catch (err) {
     next(err);
   }

@@ -35,7 +35,11 @@ export async function submitAdminApproval(params: {
     return { dispatched: false };
   }
 
-  const dispatchRes = await apiFetch<{ printablePdfUrl?: string; mode: string }>(
+  const dispatchRes = await apiFetch<{
+    printablePdfUrl?: string;
+    mode: string;
+    printer?: { name?: string; system_printer_name?: string | null; connection_type?: string };
+  }>(
     `/printers/dispatch/${params.jobId}`,
     {
       method: 'POST',
@@ -44,7 +48,11 @@ export async function submitAdminApproval(params: {
   );
 
   if (dispatchRes.mode !== 'local_agent' && dispatchRes.printablePdfUrl) {
-    void triggerDirectPrint(dispatchRes.printablePdfUrl);
+    void triggerDirectPrint(dispatchRes.printablePdfUrl, {
+      printerName: dispatchRes.printer?.name,
+      systemPrinterName: dispatchRes.printer?.system_printer_name,
+      connectionType: dispatchRes.printer?.connection_type || dispatchRes.mode,
+    });
   }
 
   return {

@@ -1,16 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Bluetooth,
   CheckCircle2,
+  Monitor,
   Play,
   Plus,
   Printer,
+  Radio,
   RefreshCw,
   Trash2,
   Usb,
   Wifi,
-  X,
 } from 'lucide-react';
 import type { PaperSize, Printer as PrinterType, PrinterConnectionType } from '@smartprint/shared';
 import { AdminLayout } from '@/components/layout/AdminLayout';
@@ -19,56 +20,70 @@ import { Badge, Card, CardContent, CardHeader, CardTitle, Input, Select } from '
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { apiFetch } from '@/lib/api';
+import {
+  getKnownLiveBluetoothDevices,
+  getLiveUsbDevices,
+  probeLocalPrintAgent,
+  requestLiveBluetoothPrinter,
+  requestLiveUsbPrinter,
+} from '@/lib/liveHardwarePrinters';
 
-interface OsDetectedPrinter {
+interface LiveDiscoveredDevice {
+  key: string;
   name: string;
   driverName: string;
   portName: string;
   connectionType: 'usb' | 'wifi' | 'bluetooth';
-  status: string;
+  status: 'online' | 'offline';
+  rawStatus: string;
+  source: 'os_spooler' | 'os_bluetooth' | 'mdns_lan' | 'local_agent' | 'web_bluetooth' | 'web_usb';
 }
 
 interface ProbeResponse {
   osProbeSupported: boolean;
   platform: string;
-  detected: OsDetectedPrinter[];
+  detected: Array<{
+    name: string;
+    driverName: string;
+    portName: string;
+    connectionType: 'usb' | 'wifi' | 'bluetooth';
+    status: 'online' | 'offline';
+    rawStatus: string;
+    source: 'os_spooler' | 'os_bluetooth' | 'mdns_lan';
+  }>;
 }
-
-interface AvailabilityState {
-  checked: boolean;
-  checking: boolean;
-  bluetoothAvailable: boolean;
-  bluetoothLabel: string;
-  wifiAvailable: boolean;
-  wifiLabel: string;
-  usbAvailable: boolean;
-  usbLabel: string;
-  osDetected: OsDetectedPrinter[];
-}
-
-type DirectMode = 'bluetooth' | 'wifi' | 'usb';
-
-const BLUETOOTH_OPTIONAL_SERVICES = [
-  '000018f0-0000-1000-8000-00805f9b34fb', // Common BLE thermal/POS printer service
-  '49535343-fe7d-4ae5-8fa9-9fafd205e455', // Transparent UART / SPP-over-BLE
-  'e7810a71-73ae-499d-8c15-faa9aef0c3f2', // ESC/POS BLE printer service
-  'generic_access',
-  'device_information',
-];
 
 function renderConnectionIcon(type: PrinterConnectionType) {
   if (type === 'bluetooth') return <Bluetooth className="h-5 w-5" />;
   if (type === 'wifi' || type === 'wifi_direct' || type === 'network_ipp') return <Wifi className="h-5 w-5" />;
   if (type === 'usb') return <Usb className="h-5 w-5" />;
+  if (type === 'virtual_pdf') return <Monitor className="h-5 w-5" />;
   return <Printer className="h-5 w-5" />;
 }
 
 function formatConnectionLabel(type: PrinterConnectionType): string {
   if (type === 'bluetooth') return 'Bluetooth Printer';
-  if (type === 'wifi' || type === 'wifi_direct') return 'Wi-Fi Printer';
-  if (type === 'usb') return 'USB Printer (Direct)';
-  if (type === 'network_ipp') return 'Wi-Fi / Network Printer';
-  return 'USB / Direct Print';
+  if (type === 'wifi' || type === 'wifi_direct' || type === 'network_ipp') return 'Wi-Fi / Network Printer';
+  if (type === 'usb') return 'USB Printer';
+  if (type === 'virtual_pdf') return 'Browser / OS Print Dialog';
+  return 'Local Agent Printer';
+}
+
+function formatSourceLabel(source: LiveDiscoveredDevice['source']): string {
+  switch (source) {
+    case 'web_bluetooth':
+      return 'Live Browser Bluetooth';
+    case 'web_usb':
+      return 'Live USB Port';
+    case 'local_agent':
+      return 'Live Counter Print Agent';
+    case 'os_bluetooth':
+      return 'OS Paired Bluetooth';
+    case 'mdns_lan':
+      return 'Live LAN Wi-Fi (mDNS)';
+    default:
+      return 'OS Installed Printer';
+  }
 }
 
 export function PrintersPage() {
@@ -76,28 +91,20 @@ export function PrintersPage() {
   const { toast } = useToast();
   const shopId = user?.shopId || '';
 
-  const [connectingMode, setConnectingMode] = useState<DirectMode | null>(null);
-  const [showAddDevice, setShowAddDevice] = useState(false);
-  const [addMode, setAddMode] = useState<DirectMode>('bluetooth');
-  const [deviceName, setDeviceName] = useState('');
-  const [deviceModel, setDeviceModel] = useState('');
-  const [devicePortOrId, setDevicePortOrId] = useState('');
-  const [devicePaperSize, setDevicePaperSize] = useState<PaperSize>('A4');
-  const [makeDefaultOnAdd, setMakeDefaultOnAdd] = useState(true);
-  const [savingDevice, setSavingDevice] = useState(false);
-  const [btHint, setBtHint] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [pairingMode, setPairingMode] = useState<'bluetooth' | 'wifi' | 'usb' | null>(null);
+  const [agentOnline, setAgentOnline] = useState(false);
+  const [osProbeSupported, setOsProbeSupported] = useState(false);
+  const [liveDevices, setLiveDevices] = useState<LiveDiscoveredDevice[]>([]);
+  const [lastScannedAt, setLastScannedAt] = useState<string | null>(null);
+  const [scanNote, setScanNote] = useState<string | null>(null);
 
-  const [availability, setAvailability] = useState<AvailabilityState>({
-    checked: false,
-    checking: false,
-    bluetoothAvailable: false,
-    bluetoothLabel: 'Checking Bluetooth...',
-    wifiAvailable: false,
-    wifiLabel: 'Checking Wi-Fi...',
-    usbAvailable: false,
-    usbLabel: 'Checking USB...',
-    osDetected: [],
-  });
+  // Optional static LAN IP printer connection drawer (only when user explicitly opens it)
+  const [showNetworkIpForm, setShowNetworkIpForm] = useState(false);
+  const [ipName, setIpName] = useState('');
+  const [ipAddress, setIpAddress] = useState('');
+  const [ipPaperSize, setIpPaperSize] = useState<PaperSize>('A4');
+  const [savingIp, setSavingIp] = useState(false);
 
   const { data, refetch } = useQuery({
     queryKey: ['printers', shopId],
@@ -107,11 +114,101 @@ export function PrintersPage() {
 
   const savedPrinters = data?.printers ?? [];
 
-  const registerAndActivatePrinter = useCallback(
+  const scanLivePrinters = useCallback(async () => {
+    if (!shopId) return;
+    setScanning(true);
+    try {
+      const [agentRes, serverRes, bleList, usbList] = await Promise.all([
+        probeLocalPrintAgent(),
+        apiFetch<ProbeResponse>(`/printers/${shopId}/probe`, {
+          method: 'POST',
+          body: JSON.stringify({}),
+        }).catch(() => ({ osProbeSupported: false, platform: 'web', detected: [] })),
+        getKnownLiveBluetoothDevices(),
+        getLiveUsbDevices(),
+      ]);
+
+      setAgentOnline(agentRes.running);
+      setOsProbeSupported(Boolean(serverRes.osProbeSupported || agentRes.running));
+
+      const map = new Map<string, LiveDiscoveredDevice>();
+      const push = (d: LiveDiscoveredDevice) => {
+        const k = `${d.connectionType}:${d.name.toLowerCase()}`;
+        if (!map.has(k)) {
+          map.set(k, d);
+        }
+      };
+
+      for (const d of agentRes.detected) {
+        push({ key: `agent-${d.connectionType}-${d.name}`, ...d });
+      }
+      for (const d of serverRes.detected) {
+        push({ key: `srv-${d.connectionType}-${d.name}`, ...d });
+      }
+      for (const b of bleList) {
+        push({
+          key: `ble-${b.id}`,
+          name: b.name,
+          driverName: b.hasWritableChannel ? 'BLE Printer (Direct Print Ready)' : 'Bluetooth Device',
+          portName: b.id,
+          connectionType: 'bluetooth',
+          status: b.connected ? 'online' : 'offline',
+          rawStatus: b.connected ? 'GATT Connected' : 'Paired (Reconnect on print)',
+          source: 'web_bluetooth',
+        });
+      }
+      for (const u of usbList) {
+        push({
+          key: `usb-${u.id}`,
+          name: u.name,
+          driverName: u.manufacturerName,
+          portName: u.id,
+          connectionType: 'usb',
+          status: u.connected ? 'online' : 'offline',
+          rawStatus: 'Plugged via USB',
+          source: 'web_usb',
+        });
+      }
+
+      setLiveDevices(Array.from(map.values()));
+      setLastScannedAt(new Date().toLocaleTimeString());
+    } finally {
+      setScanning(false);
+    }
+  }, [shopId]);
+
+  useEffect(() => {
+    void scanLivePrinters();
+    const timer = window.setInterval(() => {
+      void scanLivePrinters();
+    }, 10000);
+
+    const navUsb = (
+      navigator as Navigator & {
+        usb?: {
+          addEventListener?: (evt: string, cb: () => void) => void;
+          removeEventListener?: (evt: string, cb: () => void) => void;
+        };
+      }
+    ).usb;
+    const onUsbChange = () => {
+      void scanLivePrinters();
+    };
+    navUsb?.addEventListener?.('connect', onUsbChange);
+    navUsb?.addEventListener?.('disconnect', onUsbChange);
+
+    return () => {
+      window.clearInterval(timer);
+      navUsb?.removeEventListener?.('connect', onUsbChange);
+      navUsb?.removeEventListener?.('disconnect', onUsbChange);
+    };
+  }, [scanLivePrinters]);
+
+  const registerRealPrinter = useCallback(
     async (params: {
       name: string;
       model: string;
-      connectionType: DirectMode;
+      connectionType: 'bluetooth' | 'wifi' | 'usb' | 'virtual_pdf';
       systemName: string;
       paperSize?: PaperSize;
       makeDefault?: boolean;
@@ -139,7 +236,7 @@ export function PrintersPage() {
           method: 'POST',
           body: JSON.stringify({
             name: params.name.trim(),
-            model: params.model.trim() || `${params.connectionType.toUpperCase()} Printer`,
+            model: params.model.trim() || 'Live Hardware Printer',
             connection_type: params.connectionType,
             system_printer_name: params.systemName.trim() || params.name.trim(),
             default_paper_size: params.paperSize || 'A4',
@@ -161,627 +258,368 @@ export function PrintersPage() {
     [refetch, savedPrinters, shopId]
   );
 
-  const checkAllAvailability = useCallback(async (): Promise<OsDetectedPrinter[]> => {
-    if (!shopId) return [];
-    setAvailability((prev) => ({ ...prev, checking: true }));
-
-    let probeRes: ProbeResponse = { osProbeSupported: false, platform: 'web', detected: [] };
+  // Synchronously triggers Web Bluetooth live hardware pairing inside click gesture
+  const handlePairLiveBluetooth = async () => {
+    setPairingMode('bluetooth');
+    setScanNote(null);
     try {
-      probeRes = await apiFetch<ProbeResponse>(`/printers/${shopId}/probe`, {
-        method: 'POST',
-        body: JSON.stringify({}),
+      const ble = await requestLiveBluetoothPrinter();
+      await registerRealPrinter({
+        name: ble.name,
+        model: ble.hasWritableChannel ? 'Bluetooth BLE Direct Printer' : 'Bluetooth Hardware Printer',
+        connectionType: 'bluetooth',
+        systemName: `${ble.name} [${ble.id}]`,
       });
-    } catch {
-      // Probe falls back to browser APIs cleanly
-    }
-
-    const osBt = probeRes.detected.filter((d) => d.connectionType === 'bluetooth');
-    const osWifi = probeRes.detected.filter((d) => d.connectionType === 'wifi');
-    const osUsb = probeRes.detected.filter((d) => d.connectionType === 'usb');
-
-    let btAdapter = false;
-    try {
-      const bt = (navigator as Navigator & { bluetooth?: { getAvailability?: () => Promise<boolean> } }).bluetooth;
-      if (bt?.getAvailability) {
-        btAdapter = await bt.getAvailability();
-      } else if (bt) {
-        btAdapter = true;
-      }
-    } catch {
-      btAdapter = false;
-    }
-
-    let webUsbDevices: Array<{ productName?: string; manufacturerName?: string }> = [];
-    try {
-      const usbApi = (
-        navigator as Navigator & {
-          usb?: { getDevices?: () => Promise<Array<{ productName?: string; manufacturerName?: string }>> };
-        }
-      ).usb;
-      if (usbApi?.getDevices) {
-        webUsbDevices = await usbApi.getDevices();
-      }
-    } catch {
-      webUsbDevices = [];
-    }
-
-    const btAvailable = osBt.length > 0 || btAdapter;
-    const wifiAvailable = osWifi.length > 0 || navigator.onLine;
-    const usbAvailable = osUsb.length > 0 || webUsbDevices.length > 0;
-
-    setAvailability({
-      checked: true,
-      checking: false,
-      bluetoothAvailable: btAvailable,
-      bluetoothLabel:
-        osBt.length > 0
-          ? `${osBt.length} Paired Device(s) Found (${osBt[0].name})`
-          : btAdapter
-          ? 'Bluetooth Ready — Scan or Add Device'
-          : 'Pair in OS Bluetooth or Add Device Below',
-      wifiAvailable,
-      wifiLabel:
-        osWifi.length > 0
-          ? `${osWifi.length} Wi-Fi Printer(s) Ready (${osWifi[0].name})`
-          : navigator.onLine
-          ? 'Wi-Fi Available — Ready to Connect'
-          : 'Network Offline',
-      usbAvailable,
-      usbLabel:
-        osUsb.length > 0
-          ? `USB Connected (${osUsb[0].name})`
-          : webUsbDevices.length > 0
-          ? `USB Ready (${webUsbDevices[0].productName || 'USB Printer'})`
-          : 'Plug USB or Add Device Below',
-      osDetected: probeRes.detected,
-    });
-    return probeRes.detected;
-  }, [shopId]);
-
-  useEffect(() => {
-    void checkAllAvailability();
-  }, [checkAllAvailability]);
-
-  const openAddDeviceForm = (mode: DirectMode, hint?: string) => {
-    setAddMode(mode);
-    setDeviceName('');
-    setDeviceModel('');
-    setDevicePortOrId('');
-    setBtHint(hint ?? null);
-    setShowAddDevice(true);
-  };
-
-  /**
-   * CRITICAL: navigator.bluetooth.requestDevice MUST be triggered immediately
-   * inside the user click gesture (never after an awaited network call).
-   */
-  const handleScanWebBluetooth = async () => {
-    setConnectingMode('bluetooth');
-    setBtHint(null);
-    const bt = (
-      navigator as Navigator & {
-        bluetooth?: {
-          requestDevice: (opts: {
-            acceptAllDevices: boolean;
-            optionalServices?: string[];
-          }) => Promise<{ name?: string; id?: string; gatt?: { connect?: () => Promise<unknown> } }>;
-        };
-      }
-    ).bluetooth;
-
-    try {
-      if (bt?.requestDevice) {
-        const device = await bt.requestDevice({
-          acceptAllDevices: true,
-          optionalServices: BLUETOOTH_OPTIONAL_SERVICES,
-        });
-        // Attempt optional GATT handshake if supported by BLE printer; proceed even if classic/GATT-less
-        if (device.gatt?.connect) {
-          await device.gatt.connect().catch(() => null);
-        }
-        const devName = (device.name || 'Bluetooth Printer').trim();
-        await registerAndActivatePrinter({
-          name: devName,
-          model: 'Bluetooth Wireless Printer',
-          connectionType: 'bluetooth',
-          systemName: device.id ? `${devName} (${device.id})` : devName,
-        });
-        toast({ title: `Bluetooth device connected: ${devName}`, tone: 'success' });
-        setShowAddDevice(false);
-        return;
-      }
-
-      // Browser lacks Web Bluetooth (e.g. Safari/iOS/Firefox or HTTP LAN): check OS-paired devices or open Add form
-      const freshDetected = await checkAllAvailability();
-      const unconnectedBt = freshDetected.find(
-        (d) =>
-          d.connectionType === 'bluetooth' &&
-          !savedPrinters.some(
-            (p) => p.connection_type === 'bluetooth' && p.name.toLowerCase() === d.name.toLowerCase()
-          )
-      );
-      if (unconnectedBt) {
-        await registerAndActivatePrinter({
-          name: unconnectedBt.name,
-          model: unconnectedBt.driverName || 'Bluetooth Printer',
-          connectionType: 'bluetooth',
-          systemName: unconnectedBt.portName || unconnectedBt.name,
-        });
-        toast({ title: `Connected Bluetooth: ${unconnectedBt.name}`, tone: 'success' });
-        return;
-      }
-
-      openAddDeviceForm(
-        'bluetooth',
-        'Web Bluetooth is not supported in this browser. Add your Windows/Android/iOS paired Bluetooth printer directly below.'
-      );
+      toast({
+        title: `Live Bluetooth connected: ${ble.name}`,
+        description: ble.connected ? 'Active GATT connection established.' : 'Paired via Bluetooth.',
+        tone: 'success',
+      });
+      await scanLivePrinters();
     } catch (err) {
-      const error = err as Error;
-      const detectedBt = availability.osDetected.filter((d) => d.connectionType === 'bluetooth');
-      if (error.name === 'NotFoundError') {
-        openAddDeviceForm(
-          'bluetooth',
-          detectedBt.length > 0
-            ? 'No BLE device picked — select your paired Bluetooth printer from Detected Hardware or add it manually below.'
-            : 'Classic Bluetooth printers paired in system Settings do not always appear in BLE browser scan. Add your Bluetooth printer name below to connect & print.'
+      const e = err as Error;
+      if (e.name === 'NotFoundError') {
+        setScanNote(
+          'Bluetooth pairing cancelled or no nearby BLE printer selected. If your printer uses Classic OS Bluetooth (not BLE), pair it in Windows/Android Settings and run the Local Print Agent so it appears in Live Detected Devices.'
         );
       } else {
-        openAddDeviceForm(
-          'bluetooth',
-          `${error.message || 'Bluetooth scan unavailable'}. You can still add and connect your Bluetooth printer below.`
+        setScanNote(e.message);
+        toast({ title: 'Bluetooth scan', description: e.message, tone: 'warning' });
+      }
+    } finally {
+      setPairingMode(null);
+    }
+  };
+
+  // Live LAN mDNS + OS/Agent Wi-Fi scan (never creates a fake Wi-Fi printer)
+  const handleScanLiveWifi = async () => {
+    setPairingMode('wifi');
+    setScanNote(null);
+    try {
+      await scanLivePrinters();
+      toast({
+        title: 'Live Wi-Fi printer scan complete',
+        description: 'Only live printers responding on your LAN or OS spooler are listed.',
+        tone: 'info',
+      });
+    } finally {
+      setPairingMode(null);
+    }
+  };
+
+  // Synchronously triggers WebUSB live hardware pairing inside click gesture
+  const handlePairLiveUsb = async () => {
+    setPairingMode('usb');
+    setScanNote(null);
+    try {
+      const usb = await requestLiveUsbPrinter();
+      await registerRealPrinter({
+        name: usb.name,
+        model: usb.manufacturerName,
+        connectionType: 'usb',
+        systemName: usb.name,
+      });
+      toast({ title: `Live USB printer paired: ${usb.name}`, tone: 'success' });
+      await scanLivePrinters();
+    } catch (err) {
+      const e = err as Error;
+      if (e.name === 'NotFoundError') {
+        setScanNote(
+          'No USB Printer-Class device selected. Plug in your USB printer cable and power it on, or run the Local Print Agent to see OS-installed USB printers.'
         );
-      }
-    } finally {
-      setConnectingMode(null);
-    }
-  };
-
-  const handleConnectWifi = async () => {
-    setConnectingMode('wifi');
-    try {
-      const freshDetected = await checkAllAvailability();
-      const unconnectedWifi = freshDetected.find(
-        (d) =>
-          d.connectionType === 'wifi' &&
-          !savedPrinters.some(
-            (p) => p.connection_type === 'wifi' && p.name.toLowerCase() === d.name.toLowerCase()
-          )
-      );
-      const existingWifi = savedPrinters.filter(
-        (p) => p.connection_type === 'wifi' || p.connection_type === 'wifi_direct' || p.connection_type === 'network_ipp'
-      );
-      const osWifi = unconnectedWifi ?? freshDetected.find((d) => d.connectionType === 'wifi');
-      if (osWifi && (!savedPrinters.some((p) => p.name.toLowerCase() === osWifi.name.toLowerCase()))) {
-        await registerAndActivatePrinter({
-          name: osWifi.name,
-          model: osWifi.driverName || 'Wi-Fi Printer',
-          connectionType: 'wifi',
-          systemName: osWifi.portName || osWifi.name,
-        });
-        toast({ title: `Wi-Fi Printer Connected: ${osWifi.name}`, tone: 'success' });
-      } else if (navigator.onLine && existingWifi.length === 0) {
-        await registerAndActivatePrinter({
-          name: 'Wi-Fi Wireless Printer',
-          model: 'Wireless AirPrint / Mopria / OS Wi-Fi',
-          connectionType: 'wifi',
-          systemName: 'Wi-Fi Wireless Print',
-        });
-        toast({
-          title: 'Wi-Fi Printer Connected & Ready',
-          description: 'Approved jobs can now print directly over Wi-Fi.',
-          tone: 'success',
-        });
-      } else if (existingWifi.length > 0) {
-        openAddDeviceForm('wifi', 'Add an additional Wi-Fi / Network printer below.');
       } else {
-        toast({ title: 'Wi-Fi offline', description: 'Connect this device to Wi-Fi and try again.', tone: 'warning' });
+        setScanNote(e.message);
+        toast({ title: 'USB pairing', description: e.message, tone: 'warning' });
       }
-    } catch (err) {
-      toast({ title: 'Wi-Fi check failed', description: (err as Error).message, tone: 'error' });
     } finally {
-      setConnectingMode(null);
+      setPairingMode(null);
     }
   };
 
-  /**
-   * Invoke WebUSB requestDevice immediately within user click gesture if no OS USB printer is cached yet.
-   */
-  const handleConnectUsb = async () => {
-    setConnectingMode('usb');
-    try {
-      const cachedUsb = availability.osDetected.find(
-        (d) =>
-          d.connectionType === 'usb' &&
-          !savedPrinters.some((p) => p.connection_type === 'usb' && p.name.toLowerCase() === d.name.toLowerCase())
-      );
-      if (cachedUsb) {
-        await registerAndActivatePrinter({
-          name: cachedUsb.name,
-          model: cachedUsb.driverName || 'USB Direct Printer',
-          connectionType: 'usb',
-          systemName: cachedUsb.portName || cachedUsb.name,
-        });
-        toast({ title: `USB Printer Connected & Ready: ${cachedUsb.name}`, tone: 'success' });
-        return;
-      }
-
-      const usbApi = (
-        navigator as Navigator & {
-          usb?: {
-            requestDevice: (opts: { filters: Array<{ classCode: number }> }) => Promise<{
-              productName?: string;
-              manufacturerName?: string;
-            }>;
-          };
-        }
-      ).usb;
-
-      if (usbApi?.requestDevice) {
-        const dev = await usbApi.requestDevice({ filters: [{ classCode: 7 }] });
-        const devName = dev.productName || 'USB Direct Printer';
-        await registerAndActivatePrinter({
-          name: devName,
-          model: dev.manufacturerName || 'Direct USB Printer',
-          connectionType: 'usb',
-          systemName: devName,
-        });
-        toast({ title: `Connected Direct USB: ${devName}`, tone: 'success' });
-        return;
-      }
-
-      const freshDetected = await checkAllAvailability();
-      const osUsb = freshDetected.find((d) => d.connectionType === 'usb');
-      if (osUsb) {
-        await registerAndActivatePrinter({
-          name: osUsb.name,
-          model: osUsb.driverName || 'USB Direct Printer',
-          connectionType: 'usb',
-          systemName: osUsb.portName || osUsb.name,
-        });
-        toast({ title: `USB Printer Connected & Ready: ${osUsb.name}`, tone: 'success' });
-        return;
-      }
-
-      openAddDeviceForm('usb', 'No USB printer popped up in browser scan. Add your plugged USB printer name below.');
-    } catch (err) {
-      const error = err as Error;
-      openAddDeviceForm(
-        'usb',
-        error.name === 'NotFoundError'
-          ? 'No WebUSB device selected — add your plugged OS USB printer below.'
-          : `${error.message}. Add your USB printer manually below.`
-      );
-    } finally {
-      setConnectingMode(null);
-    }
-  };
-
-  const handleSaveManualDevice = async (e: React.FormEvent) => {
+  const handleSaveStaticNetworkIp = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = deviceName.trim();
-    if (cleanName.length < 2) {
-      toast({ title: 'Enter a device name (at least 2 characters)', tone: 'warning' });
+    if (ipName.trim().length < 2 || ipAddress.trim().length < 7) {
+      toast({ title: 'Enter valid printer name and IP address', tone: 'warning' });
       return;
     }
-    setSavingDevice(true);
+    setSavingIp(true);
     try {
-      await registerAndActivatePrinter({
-        name: cleanName,
-        model:
-          deviceModel.trim() ||
-          (addMode === 'bluetooth'
-            ? 'Bluetooth Wireless Printer'
-            : addMode === 'wifi'
-            ? 'Wi-Fi Wireless Printer'
-            : 'USB Direct Printer'),
-        connectionType: addMode,
-        systemName: devicePortOrId.trim() || cleanName,
-        paperSize: devicePaperSize,
-        makeDefault: makeDefaultOnAdd,
+      await registerRealPrinter({
+        name: ipName.trim(),
+        model: `Network IP (${ipAddress.trim()})`,
+        connectionType: 'wifi',
+        systemName: ipAddress.trim(),
+        paperSize: ipPaperSize,
+        makeDefault: true,
       });
-      toast({ title: `Added & connected ${cleanName}`, tone: 'success' });
-      setShowAddDevice(false);
-      setDeviceName('');
-      setDeviceModel('');
-      setDevicePortOrId('');
-      setBtHint(null);
+      toast({ title: `Added network printer ${ipName.trim()}`, tone: 'success' });
+      setIpName('');
+      setIpAddress('');
+      setShowNetworkIpForm(false);
     } catch (err) {
-      toast({ title: 'Failed to add device', description: (err as Error).message, tone: 'error' });
+      toast({ title: 'Failed to save network printer', description: (err as Error).message, tone: 'error' });
     } finally {
-      setSavingDevice(false);
+      setSavingIp(false);
     }
   };
 
-  const bluetoothPrinters = savedPrinters.filter((p) => p.connection_type === 'bluetooth');
-  const wifiPrinters = savedPrinters.filter(
-    (p) => p.connection_type === 'wifi' || p.connection_type === 'wifi_direct' || p.connection_type === 'network_ipp'
-  );
-  const usbPrinters = savedPrinters.filter((p) => p.connection_type === 'usb');
+  const liveBt = liveDevices.filter((d) => d.connectionType === 'bluetooth');
+  const liveWifi = liveDevices.filter((d) => d.connectionType === 'wifi');
+  const liveUsb = liveDevices.filter((d) => d.connectionType === 'usb');
 
-  const quickOptions = [
+  // Check if saved printers are currently live in detected hardware
+  const liveNameSet = useMemo(
+    () => new Set(liveDevices.filter((d) => d.status === 'online').map((d) => `${d.connectionType}:${d.name.toLowerCase()}`)),
+    [liveDevices]
+  );
+
+  const physicalPrinters = savedPrinters.filter((p) => p.connection_type !== 'virtual_pdf');
+  const browserDialogPrinters = savedPrinters.filter((p) => p.connection_type === 'virtual_pdf');
+
+  const scanCards = [
     {
       id: 'bluetooth' as const,
-      title: 'Bluetooth Printer',
-      subtitle: 'Pair & print directly via Bluetooth (add multiple devices)',
+      title: 'Bluetooth Printers',
+      subtitle: 'Live Web Bluetooth (BLE) scan + OS-paired Bluetooth printers',
       icon: Bluetooth,
-      available: availability.bluetoothAvailable || bluetoothPrinters.length > 0,
-      count: bluetoothPrinters.length,
-      statusText:
-        bluetoothPrinters.length > 0
-          ? `Connected (${bluetoothPrinters.length}): ${bluetoothPrinters.map((p) => p.name).join(', ')}`
-          : availability.bluetoothLabel,
-      defaultConnected: bluetoothPrinters.some((p) => p.is_default),
-      onConnect: handleScanWebBluetooth,
-      onAddMore: () => openAddDeviceForm('bluetooth'),
+      liveCount: liveBt.length,
+      savedCount: physicalPrinters.filter((p) => p.connection_type === 'bluetooth').length,
+      buttonLabel: 'Pair Live Bluetooth Device',
+      onAction: handlePairLiveBluetooth,
     },
     {
       id: 'wifi' as const,
-      title: 'Wi-Fi Printer',
-      subtitle: 'Auto-detect & print wirelessly over Wi-Fi',
+      title: 'Wi-Fi / Network Printers',
+      subtitle: 'Live LAN mDNS (AirPrint / IPP) + OS network printers',
       icon: Wifi,
-      available: availability.wifiAvailable || wifiPrinters.length > 0,
-      count: wifiPrinters.length,
-      statusText:
-        wifiPrinters.length > 0
-          ? `Connected (${wifiPrinters.length}): ${wifiPrinters.map((p) => p.name).join(', ')}`
-          : availability.wifiLabel,
-      defaultConnected: wifiPrinters.some((p) => p.is_default),
-      onConnect: handleConnectWifi,
-      onAddMore: () => openAddDeviceForm('wifi'),
+      liveCount: liveWifi.length,
+      savedCount: physicalPrinters.filter((p) => ['wifi', 'wifi_direct', 'network_ipp'].includes(p.connection_type)).length,
+      buttonLabel: 'Scan Live Wi-Fi Printers',
+      onAction: handleScanLiveWifi,
     },
     {
       id: 'usb' as const,
-      title: 'USB Printer',
-      subtitle: 'Auto-detect plugged USB printer for direct print',
+      title: 'USB Printers',
+      subtitle: 'Live WebUSB hardware scan + plugged OS USB printers',
       icon: Usb,
-      available: availability.usbAvailable || usbPrinters.length > 0,
-      count: usbPrinters.length,
-      statusText:
-        usbPrinters.length > 0
-          ? `Connected (${usbPrinters.length}): ${usbPrinters.map((p) => p.name).join(', ')}`
-          : availability.usbLabel,
-      defaultConnected: usbPrinters.some((p) => p.is_default),
-      onConnect: handleConnectUsb,
-      onAddMore: () => openAddDeviceForm('usb'),
+      liveCount: liveUsb.length,
+      savedCount: physicalPrinters.filter((p) => p.connection_type === 'usb').length,
+      buttonLabel: 'Pair Live USB Printer',
+      onAction: handlePairLiveUsb,
     },
   ];
 
   return (
     <AdminLayout pageTitle="Printers">
       <div className="grid grid-cols-12 gap-6">
+        {/* Header & Real-Time Probe Status */}
         <div className="col-span-12 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Direct Printer Connection</h1>
             <p className="text-sm text-[var(--color-text-secondary)]">
-              Connect Bluetooth, Wi-Fi, or USB printers — scan hardware or add multiple paired devices for direct printing.
+              Real-time Bluetooth, Wi-Fi, and USB printer discovery — only live detected devices are shown.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={availability.checking}
-              onClick={() => void checkAllAvailability()}
-            >
-              <RefreshCw className={`h-4 w-4 ${availability.checking ? 'animate-spin' : ''}`} />
-              {availability.checking ? 'Checking...' : 'Check Availability'}
-            </Button>
-            <Button size="sm" onClick={() => openAddDeviceForm('bluetooth')}>
-              <Plus className="h-4 w-4" /> Add More Device
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={agentOnline ? 'success' : osProbeSupported ? 'info' : 'neutral'}>
+              {agentOnline
+                ? 'Local Print Agent Online (127.0.0.1:4199)'
+                : osProbeSupported
+                ? 'OS Hardware Probe Active'
+                : 'Browser Hardware Mode (Web Bluetooth / WebUSB)'}
+            </Badge>
+            <Button variant="outline" size="sm" disabled={scanning} onClick={() => void scanLivePrinters()}>
+              <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
+              {scanning ? 'Scanning...' : 'Refresh Live Scan'}
             </Button>
           </div>
         </div>
 
-        {/* 3 Direct Printer Option Cards */}
-        {quickOptions.map((opt) => {
-          const Icon = opt.icon;
-          const isBusy = connectingMode === opt.id;
+        {/* 3 Real-Time Scan Cards */}
+        {scanCards.map((card) => {
+          const Icon = card.icon;
+          const isBusy = pairingMode === card.id;
           return (
-            <Card
-              key={opt.id}
-              className={`col-span-12 flex flex-col justify-between transition-all duration-150 md:col-span-4 ${
-                opt.defaultConnected
-                  ? 'border-2 border-[var(--color-primary)] shadow-md'
-                  : 'hover:border-[var(--color-primary)]/50 hover:shadow-md'
-              }`}
-            >
+            <Card key={card.id} className="col-span-12 flex flex-col justify-between md:col-span-4">
               <CardContent className="flex flex-1 flex-col justify-between space-y-4 p-5">
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
-                      <Icon className="h-6 w-6" />
+                    <div className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+                      <Icon className="h-5 w-5" />
                     </div>
-                    <Badge tone={opt.count > 0 ? 'success' : opt.available ? 'info' : 'warning'}>
-                      {opt.count > 0 ? `${opt.count} Connected` : opt.available ? 'Available' : 'Ready to Add'}
+                    <Badge tone={card.liveCount > 0 ? 'success' : 'neutral'}>
+                      {card.liveCount > 0 ? `${card.liveCount} Live Found` : '0 Live Found'}
                     </Badge>
                   </div>
-
                   <div>
-                    <h2 className="text-base font-semibold">{opt.title}</h2>
-                    <p className="text-xs text-[var(--color-text-secondary)]">{opt.subtitle}</p>
+                    <h2 className="text-base font-semibold">{card.title}</h2>
+                    <p className="text-xs text-[var(--color-text-secondary)]">{card.subtitle}</p>
                   </div>
-
-                  <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-xs font-medium">
-                    {opt.statusText}
+                  <div className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-xs">
+                    {card.liveCount > 0 ? (
+                      <span className="font-semibold text-[var(--color-success-text)]">
+                        {card.liveCount} live device(s) available right now
+                      </span>
+                    ) : (
+                      <span className="text-[var(--color-text-secondary)]">
+                        No live {card.id.toUpperCase()} printer detected yet
+                      </span>
+                    )}
+                    {card.savedCount > 0 && (
+                      <span className="ml-1.5 text-[var(--color-text-secondary)]">· {card.savedCount} saved</span>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2">
-                  <Button
-                    className="w-full"
-                    variant={opt.defaultConnected ? 'success' : 'primary'}
-                    disabled={isBusy}
-                    onClick={() => void opt.onConnect()}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {isBusy
-                      ? 'Connecting...'
-                      : opt.id === 'bluetooth'
-                      ? 'Scan & Connect Bluetooth'
-                      : opt.count > 0
-                      ? `Connect Another ${opt.title}`
-                      : `Connect ${opt.title}`}
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" className="w-full" onClick={opt.onAddMore}>
-                    <Plus className="h-3.5 w-3.5" /> Add {opt.id === 'bluetooth' ? 'Bluetooth' : opt.id === 'wifi' ? 'Wi-Fi' : 'USB'} Device
-                  </Button>
-                </div>
+                <Button className="w-full" disabled={isBusy} onClick={() => void card.onAction()}>
+                  <Icon className="h-4 w-4" />
+                  {isBusy ? 'Scanning...' : card.buttonLabel}
+                </Button>
               </CardContent>
             </Card>
           );
         })}
 
-        {/* Add Bluetooth / Wi-Fi / USB Device Drawer */}
-        {showAddDevice && (
-          <Card className="col-span-12 border-2 border-[var(--color-primary)]">
-            <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-[var(--color-border)] pb-3">
-              <div>
-                <CardTitle className="text-base">
-                  Add & Connect {addMode === 'bluetooth' ? 'Bluetooth' : addMode === 'wifi' ? 'Wi-Fi' : 'USB'} Device
-                </CardTitle>
-                <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                  Pair multiple Bluetooth, Wi-Fi, or USB printers so staff can select any device when printing jobs.
-                </p>
-              </div>
-              <Button variant="ghost" size="icon" onClick={() => setShowAddDevice(false)}>
-                <X className="h-4 w-4" />
+        {scanNote && (
+          <div className="col-span-12 rounded-[14px] border border-[var(--color-info-text)]/20 bg-[var(--color-info-soft)] px-4 py-3 text-xs text-[var(--color-info-text)]">
+            {scanNote}
+          </div>
+        )}
+
+        {/* Live Detected Hardware Devices Right Now */}
+        <Card className="col-span-12">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-3 sm:flex-row">
+            <div className="flex items-center gap-2">
+              <Radio className="h-4 w-4 text-[var(--color-primary)]" />
+              <CardTitle className="text-base">
+                Live Detected Hardware Devices ({liveDevices.length})
+              </CardTitle>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-[var(--color-text-secondary)]">
+              {lastScannedAt && <span>Last scanned: {lastScannedAt}</span>}
+              <Button type="button" size="sm" variant="ghost" onClick={() => setShowNetworkIpForm((v) => !v)}>
+                <Plus className="h-3.5 w-3.5" /> Add Static LAN IP
               </Button>
-            </CardHeader>
-            <CardContent className="space-y-4 pt-4">
-              {btHint && (
-                <div className="rounded-[10px] bg-[var(--color-info-soft)] px-3 py-2 text-xs text-[var(--color-info-text)]">
-                  {btHint}
-                </div>
-              )}
+            </div>
+          </CardHeader>
 
-              {/* Detected System Hardware Devices (if OS probe returned any) */}
-              {availability.osDetected.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                    Detected OS & Paired Devices
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {availability.osDetected.map((d) => (
-                      <div
-                        key={`${d.connectionType}-${d.name}`}
-                        className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold">{d.name}</p>
-                          <p className="truncate text-[11px] text-[var(--color-text-secondary)]">
-                            {d.connectionType.toUpperCase()} · {d.driverName}
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={async () => {
-                            await registerAndActivatePrinter({
-                              name: d.name,
-                              model: d.driverName,
-                              connectionType: d.connectionType,
-                              systemName: d.portName || d.name,
-                            });
-                            toast({ title: `Connected ${d.name}`, tone: 'success' });
-                            setShowAddDevice(false);
-                          }}
-                        >
-                          Connect
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={handleSaveManualDevice} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <CardContent className="space-y-4 pt-4">
+            {showNetworkIpForm && (
+              <form
+                onSubmit={handleSaveStaticNetworkIp}
+                className="grid gap-3 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4 sm:grid-cols-4 sm:items-end"
+              >
                 <div>
-                  <label className="mb-1 block text-xs font-semibold">Connection Type</label>
-                  <Select value={addMode} onChange={(e) => setAddMode(e.target.value as DirectMode)}>
-                    <option value="bluetooth">Bluetooth Printer</option>
-                    <option value="wifi">Wi-Fi Printer</option>
-                    <option value="usb">USB Printer</option>
-                  </Select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold">Device Name *</label>
+                  <label className="mb-1 block text-xs font-semibold">Printer Name *</label>
                   <Input
                     required
-                    placeholder={
-                      addMode === 'bluetooth'
-                        ? 'e.g. Bluetooth Counter Printer 2'
-                        : addMode === 'wifi'
-                        ? 'e.g. Canon Wi-Fi Color'
-                        : 'e.g. HP LaserJet USB'
-                    }
-                    value={deviceName}
-                    onChange={(e) => setDeviceName(e.target.value)}
+                    placeholder="e.g. Epson L3250 Wi-Fi"
+                    value={ipName}
+                    onChange={(e) => setIpName(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold">
-                    {addMode === 'bluetooth'
-                      ? 'Bluetooth ID / Model (Optional)'
-                      : addMode === 'wifi'
-                      ? 'Wi-Fi IP / Model (Optional)'
-                      : 'USB Model / Port (Optional)'}
-                  </label>
+                  <label className="mb-1 block text-xs font-semibold">Printer LAN IP *</label>
                   <Input
-                    placeholder={
-                      addMode === 'bluetooth'
-                        ? 'e.g. Epson TM-P20 / AA:BB:CC:11:22'
-                        : addMode === 'wifi'
-                        ? 'e.g. 192.168.1.45'
-                        : 'e.g. USB001'
-                    }
-                    value={devicePortOrId}
-                    onChange={(e) => setDevicePortOrId(e.target.value)}
+                    required
+                    placeholder="e.g. 192.168.1.50"
+                    value={ipAddress}
+                    onChange={(e) => setIpAddress(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold">Default Paper Size</label>
-                  <Select value={devicePaperSize} onChange={(e) => setDevicePaperSize(e.target.value as PaperSize)}>
+                  <label className="mb-1 block text-xs font-semibold">Paper Size</label>
+                  <Select value={ipPaperSize} onChange={(e) => setIpPaperSize(e.target.value as PaperSize)}>
                     <option value="A4">A4</option>
                     <option value="A5">A5</option>
                     <option value="LETTER">Letter</option>
                     <option value="PHOTO_4X6">4×6 Photo</option>
-                    <option value="ID_CARD">ID Card</option>
                   </Select>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-4">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-                    <input
-                      type="checkbox"
-                      checked={makeDefaultOnAdd}
-                      onChange={(e) => setMakeDefaultOnAdd(e.target.checked)}
-                      className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-primary)]"
-                    />
-                    Set as default printer for direct print
-                  </label>
-                  <div className="flex gap-2">
-                    {addMode === 'bluetooth' && (
-                      <Button type="button" variant="outline" onClick={() => void handleScanWebBluetooth()}>
-                        <Bluetooth className="h-4 w-4" /> Browser BLE Scan
-                      </Button>
-                    )}
-                    <Button type="submit" disabled={savingDevice}>
-                      <Plus className="h-4 w-4" />
-                      {savingDevice ? 'Connecting...' : 'Add & Connect Device'}
-                    </Button>
-                  </div>
-                </div>
+                <Button type="submit" disabled={savingIp}>
+                  {savingIp ? 'Saving...' : 'Save Network Printer'}
+                </Button>
               </form>
-            </CardContent>
-          </Card>
-        )}
+            )}
 
-        {/* Active Connected Printers List */}
-        {savedPrinters.length > 0 && (
-          <div className="col-span-12 space-y-3">
-            <h2 className="text-base font-semibold">Connected Shop Printers ({savedPrinters.length})</h2>
+            {liveDevices.length === 0 ? (
+              <div className="rounded-[12px] border border-dashed border-[var(--color-border)] bg-[var(--color-bg)] p-6 text-center text-xs text-[var(--color-text-secondary)]">
+                <p className="font-semibold text-[var(--color-text-primary)]">
+                  No live Bluetooth, Wi-Fi, or USB printer detected right now.
+                </p>
+                <p className="mx-auto mt-1 max-w-xl">
+                  To connect real hardware: click <strong>Pair Live Bluetooth Device</strong> or{' '}
+                  <strong>Pair Live USB Printer</strong> above in Chrome/Edge, ensure your Wi-Fi printer is powered on
+                  the same network, or run <code className="rounded bg-slate-200/70 px-1 py-0.5">npm run dev --workspace=print-agent</code>{' '}
+                  on the counter computer to stream OS-installed Bluetooth, Wi-Fi, and USB printers in real time.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {liveDevices.map((d) => {
+                  const alreadyConnected = savedPrinters.some(
+                    (p) => p.connection_type === d.connectionType && p.name.toLowerCase() === d.name.toLowerCase()
+                  );
+                  return (
+                    <div
+                      key={d.key}
+                      className="flex flex-col justify-between gap-3 rounded-[12px] border border-[var(--color-border)] bg-[var(--color-bg)] p-4"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[var(--color-primary)]">{renderConnectionIcon(d.connectionType)}</span>
+                            <p className="text-sm font-semibold">{d.name}</p>
+                          </div>
+                          <Badge tone={d.status === 'online' ? 'success' : 'warning'}>{d.rawStatus}</Badge>
+                        </div>
+                        <p className="text-xs text-[var(--color-text-secondary)]">
+                          {formatSourceLabel(d.source)} · {d.driverName}
+                        </p>
+                        {d.portName && (
+                          <p className="truncate font-mono text-[11px] text-[var(--color-text-secondary)]">
+                            {d.portName}
+                          </p>
+                        )}
+                      </div>
+
+                      <Button
+                        size="sm"
+                        variant={alreadyConnected ? 'secondary' : 'primary'}
+                        onClick={async () => {
+                          await registerRealPrinter({
+                            name: d.name,
+                            model: d.driverName,
+                            connectionType: d.connectionType,
+                            systemName: d.portName || d.name,
+                          });
+                          toast({ title: `Connected live printer: ${d.name}`, tone: 'success' });
+                        }}
+                      >
+                        {alreadyConnected ? 'Set Active Default' : 'Connect Printer'}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Saved Physical Hardware Printers */}
+        <div className="col-span-12 space-y-3">
+          <h2 className="text-base font-semibold">Connected Hardware Printers ({physicalPrinters.length})</h2>
+          {physicalPrinters.length === 0 ? (
+            <Card>
+              <CardContent className="p-6 text-center text-xs text-[var(--color-text-secondary)]">
+                No physical Bluetooth, Wi-Fi, or USB printer paired yet. Pair a live device above, or use Browser Print
+                Dialog below to print via your OS system dialog.
+              </CardContent>
+            </Card>
+          ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {savedPrinters.map((p) => {
-                const isOnline = p.status === 'online';
+              {physicalPrinters.map((p) => {
+                const isLiveNow = liveNameSet.has(`${p.connection_type}:${p.name.toLowerCase()}`);
                 return (
                   <Card key={p.id}>
                     <CardContent className="space-y-4 p-5">
@@ -793,14 +631,15 @@ export function PrintersPage() {
                           <div>
                             <p className="text-base font-semibold">{p.name}</p>
                             <p className="text-xs text-[var(--color-text-secondary)]">
-                              {formatConnectionLabel(p.connection_type)}
-                              {p.system_printer_name ? ` · ${p.system_printer_name}` : ''}
+                              {formatConnectionLabel(p.connection_type)} · {p.model}
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          {p.is_default && <Badge tone="success">Direct Print Default</Badge>}
-                          <Badge tone={isOnline ? 'success' : 'warning'}>{p.status}</Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {p.is_default && <Badge tone="success">Active Default</Badge>}
+                          <Badge tone={isLiveNow ? 'success' : 'neutral'}>
+                            {isLiveNow ? 'Live Connected' : 'Not Detected Now'}
+                          </Badge>
                         </div>
                       </div>
 
@@ -825,11 +664,10 @@ export function PrintersPage() {
                           size="sm"
                           variant="secondary"
                           onClick={async () => {
-                            const res = await apiFetch<{ message: string }>(
-                              `/printers/${shopId}/${p.id}/test-print`,
-                              { method: 'POST' }
-                            );
-                            toast({ title: 'Test Print Ready', description: res.message, tone: 'info' });
+                            const res = await apiFetch<{ message: string }>(`/printers/${shopId}/${p.id}/test-print`, {
+                              method: 'POST',
+                            });
+                            toast({ title: 'Test Print Verified', description: res.message, tone: 'info' });
                           }}
                         >
                           <Play className="h-3.5 w-3.5" /> Test Print
@@ -852,8 +690,75 @@ export function PrintersPage() {
                 );
               })}
             </div>
-          </div>
-        )}
+          )}
+        </div>
+
+        {/* Browser / OS Print Dialog Option (when using device AirPrint / OS Bluetooth / USB dialog directly) */}
+        <div className="col-span-12 space-y-3">
+          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)]">
+            System / Browser Print Dialog Fallback
+          </h2>
+          {browserDialogPrinters.length === 0 ? (
+            <Card>
+              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
+                <span className="text-[var(--color-text-secondary)]">
+                  Want to print using your computer or phone&apos;s built-in AirPrint / OS Bluetooth / USB dialog?
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void registerRealPrinter({
+                      name: 'Browser Print Dialog',
+                      model: 'System / AirPrint / OS Printer Dialog',
+                      connectionType: 'virtual_pdf',
+                      systemName: 'Browser Print Dialog',
+                    })
+                  }
+                >
+                  Enable Browser Print Dialog
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {browserDialogPrinters.map((p) => (
+                <Card key={p.id}>
+                  <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]">
+                        <Monitor className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold">{p.name}</p>
+                        <p className="text-xs text-[var(--color-text-secondary)]">{p.model}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {p.is_default ? (
+                        <Badge tone="info">Active Default</Badge>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            await apiFetch(`/printers/${shopId}/${p.id}`, {
+                              method: 'PATCH',
+                              body: JSON.stringify({ is_default: true }),
+                            });
+                            refetch();
+                          }}
+                        >
+                          Use as Default
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </AdminLayout>
   );
