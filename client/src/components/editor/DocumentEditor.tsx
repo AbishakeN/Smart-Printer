@@ -23,16 +23,19 @@ import {
   loadImageElement,
   renderEditedDocumentCanvas,
 } from '@/lib/documentCV';
+import { isNonBrowserImageUrl } from '@/lib/utils';
 import { PerspectiveCornerTool } from './PerspectiveCornerTool';
 
 export function DocumentEditor({
   originalUrl,
+  fallbackUrl,
   initialSettings,
   onSave,
   saving,
   simpleMode = false,
 }: {
   originalUrl: string;
+  fallbackUrl?: string | null;
   initialSettings?: EditSettings;
   onSave: (settings: EditSettings, renderedBlob: Blob) => Promise<void>;
   saving?: boolean;
@@ -50,37 +53,66 @@ export function DocumentEditor({
   const [zoom, setZoom] = useState(1);
   const [showFineTune, setShowFineTune] = useState(!simpleMode);
   const [sourceImg, setSourceImg] = useState<HTMLImageElement | null>(null);
+  const [activeSourceUrl, setActiveSourceUrl] = useState<string>(originalUrl);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | null>(null);
   const [detectionInfo, setDetectionInfo] = useState<string>('');
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     let active = true;
-    loadImageElement(originalUrl).then((img) => {
-      if (!active) return;
-      setSourceImg(img);
+    const candidates = Array.from(
+      new Set(
+        (isNonBrowserImageUrl(originalUrl) && fallbackUrl
+          ? [fallbackUrl, originalUrl]
+          : [originalUrl, fallbackUrl]
+        ).filter((u): u is string => Boolean(u))
+      )
+    );
 
-      if (!initialSettings?.corners && !initialSettings?.autoDetected) {
-        const res = detectDocumentCorners(img);
-        if (res.detected) {
-          const autoEdit: EditSettings = {
-            ...DEFAULT_EDIT_SETTINGS,
-            ...initialSettings,
-            corners: res.corners,
-            straightenDeg: res.estimatedSkewDeg,
-            autoDetected: true,
-          };
-          setSettings(autoEdit);
-          setHistory([autoEdit]);
-          setHistIdx(0);
-          setDetectionInfo('Document edges automatically straightened');
+    setSourceImg(null);
+    setLoadError(null);
+
+    (async () => {
+      let lastErr: Error | null = null;
+      for (const url of candidates) {
+        try {
+          const img = await loadImageElement(url);
+          if (!active) return;
+          setActiveSourceUrl(url);
+          setSourceImg(img);
+
+          if (!initialSettings?.corners && !initialSettings?.autoDetected) {
+            const res = detectDocumentCorners(img);
+            if (res.detected) {
+              const autoEdit: EditSettings = {
+                ...DEFAULT_EDIT_SETTINGS,
+                ...initialSettings,
+                corners: res.corners,
+                straightenDeg: res.estimatedSkewDeg,
+                autoDetected: true,
+              };
+              setSettings(autoEdit);
+              setHistory([autoEdit]);
+              setHistIdx(0);
+              setDetectionInfo('Document edges automatically straightened');
+            }
+          }
+          return;
+        } catch (err) {
+          lastErr = err as Error;
         }
       }
-    });
+      if (active) {
+        setLoadError(lastErr?.message || 'Unable to load document image preview.');
+      }
+    })();
+
     return () => {
       active = false;
     };
-  }, [originalUrl]);
+  }, [originalUrl, fallbackUrl, retryTick]);
 
   useEffect(() => {
     if (!sourceImg || mode !== 'preview' || !previewCanvasRef.current) return;
@@ -239,14 +271,22 @@ export function DocumentEditor({
       {/* Main Canvas + Controls */}
       <div className="grid gap-4 lg:grid-cols-[1fr_290px]">
         <div className="checker-bg max-h-[68vh] min-h-[300px] overflow-auto overscroll-contain rounded-[14px] border border-[var(--color-border)] p-4">
-          {!sourceImg ? (
+          {loadError ? (
+            <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 text-center">
+              <p className="text-sm font-medium text-[var(--color-error-text)]">{loadError}</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => setRetryTick((t) => t + 1)}>
+                <RefreshCw className="h-3.5 w-3.5" /> Retry Image Preview
+              </Button>
+            </div>
+          ) : !sourceImg ? (
             <div className="flex min-h-[260px] items-center justify-center">
               <p className="text-sm text-[var(--color-text-secondary)]">Loading document preview...</p>
             </div>
           ) : mode === 'corners' && settings.corners ? (
             <div className="mx-auto flex flex-col items-center space-y-2 text-center">
               <PerspectiveCornerTool
-                imageUrl={originalUrl}
+                imageUrl={activeSourceUrl}
+                fallbackUrl={fallbackUrl}
                 corners={settings.corners}
                 onChange={(corners) => setSettings({ ...settings, corners })}
               />

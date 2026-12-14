@@ -8,16 +8,37 @@ export interface DetectionResult {
 }
 
 /**
- * Loads an image URL or Blob URL into an HTMLImageElement with CORS enabled.
+ * Loads an image URL or Blob URL into an HTMLImageElement cleanly for canvas processing.
+ * Falls back to a CORS fetch -> ObjectURL if Chromium's HTTP cache lacks CORS headers.
  */
-export function loadImageElement(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Failed to load image for processing'));
-    img.src = src;
-  });
+export async function loadImageElement(src: string): Promise<HTMLImageElement> {
+  const tryDirect = (url: string, useCors: boolean) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      if (useCors) img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Failed to load image for processing'));
+      img.src = url;
+    });
+
+  const isLocalBlobOrData = src.startsWith('blob:') || src.startsWith('data:');
+  try {
+    return await tryDirect(src, !isLocalBlobOrData);
+  } catch (err) {
+    if (isLocalBlobOrData) throw err;
+    const response = await fetch(src, { mode: 'cors', cache: 'no-store' });
+    if (!response.ok) {
+      throw new Error(`Image fetch failed (${response.status})`);
+    }
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      return await tryDirect(objectUrl, false);
+    } finally {
+      // Wait briefly so canvas draws cleanly before revoking if synchronous
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+    }
+  }
 }
 
 interface LineModel {

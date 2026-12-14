@@ -3,6 +3,7 @@ import { Maximize2, Minimize2, FileText, LayoutGrid, Download } from 'lucide-rea
 import type { LayoutSettings, PrintJobFile, PrintSettings, Printer } from '@smartprint/shared';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Primitives';
+import { ResilientImage } from '@/components/ui/ResilientImage';
 import { SheetLayoutEditor } from './SheetLayoutEditor';
 
 export function PrintPreviewPanel({
@@ -159,8 +160,9 @@ export function PrintPreviewPanel({
                     title="Click to toggle zoom and scroll"
                     className="max-h-[420px] cursor-zoom-in overflow-auto overscroll-contain rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] p-2 text-center"
                   >
-                    <img
-                      src={url || undefined}
+                    <ResilientImage
+                      src={url}
+                      fallbackSrc={file.signed_original_url}
                       alt={file.file_name}
                       className={
                         zoomedFileIds[file.id]

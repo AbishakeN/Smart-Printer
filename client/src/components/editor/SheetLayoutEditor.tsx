@@ -21,6 +21,8 @@ import {
   type SheetItem,
 } from '@smartprint/shared';
 import { Button } from '@/components/ui/Button';
+import { ResilientImage } from '@/components/ui/ResilientImage';
+import { isImageFile } from '@/lib/utils';
 
 export function SheetLayoutEditor({
   layout,
@@ -208,6 +210,7 @@ export function SheetLayoutEditor({
             const file = fileMap.get(item.fileId);
             const imgUrl = file?.signed_processed_url || file?.signed_original_url;
             const isPdf = file?.mime_type === 'application/pdf';
+            const showAsImage = Boolean(imgUrl && !isPdf && isImageFile(file));
             const isSelected = selectedItem?.id === item.id;
 
             return (
@@ -243,9 +246,10 @@ export function SheetLayoutEditor({
                     : 'border border-slate-200'
                 }`}
               >
-                {imgUrl && !isPdf ? (
-                  <img
-                    src={imgUrl}
+                {showAsImage ? (
+                  <ResilientImage
+                    src={file?.signed_processed_url || file?.signed_original_url}
+                    fallbackSrc={file?.signed_original_url}
                     alt={item.label || file?.file_name}
                     draggable={false}
                     style={{ transform: `rotate(${item.rotationDeg}deg)` }}

@@ -1,14 +1,17 @@
 import React, { useId, useRef, useState } from 'react';
 import type { DocumentCorners, Point2D } from '@smartprint/shared';
+import { ResilientImage } from '@/components/ui/ResilientImage';
 
 type CornerKey = keyof DocumentCorners;
 
 export function PerspectiveCornerTool({
   imageUrl,
+  fallbackUrl,
   corners,
   onChange,
 }: {
   imageUrl: string;
+  fallbackUrl?: string | null;
   corners: DocumentCorners;
   onChange: (next: DocumentCorners) => void;
 }) {
@@ -54,8 +57,9 @@ export function PerspectiveCornerTool({
         dragging ? 'touch-none' : 'touch-pan-y'
       }`}
     >
-      <img
+      <ResilientImage
         src={imageUrl}
+        fallbackSrc={fallbackUrl}
         alt="Document corners"
         draggable={false}
         className="block max-h-[440px] w-auto max-w-full object-contain"

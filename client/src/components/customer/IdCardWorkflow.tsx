@@ -3,6 +3,7 @@ import { Camera, Download, Upload, Scissors, Sliders } from 'lucide-react';
 import type { IdCardPreset, PrintJobFile, PrintSettings } from '@smartprint/shared';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Primitives';
+import { ResilientImage } from '@/components/ui/ResilientImage';
 import { apiFetch, downloadAuthenticatedFile, uploadFilesWithProgress } from '@/lib/api';
 import { useToast } from '@/hooks/useToast';
 import { CameraScannerModal } from './CameraScannerModal';
@@ -259,7 +260,12 @@ function SideCard({
 
       {preview ? (
         <div className="mb-3 flex h-44 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)] p-2">
-          <img src={preview} alt={title} className="max-h-full rounded object-contain" />
+          <ResilientImage
+            src={preview}
+            fallbackSrc={file?.signed_original_url}
+            alt={title}
+            className="max-h-full rounded object-contain"
+          />
         </div>
       ) : (
         <div className="mb-3 flex h-44 flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-[var(--color-border)] bg-[var(--color-bg)] text-xs text-[var(--color-text-secondary)]">

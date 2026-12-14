@@ -15,9 +15,10 @@ import {
 import { ALL_SUPPORTED_EXTENSIONS, type PrintJobFile } from '@smartprint/shared';
 import { Button } from '@/components/ui/Button';
 import { Badge, ProgressBar } from '@/components/ui/Primitives';
+import { ResilientImage } from '@/components/ui/ResilientImage';
 import { downloadAuthenticatedFile, uploadFilesWithProgress } from '@/lib/api';
 import { renderPdfPages, type PdfPagePreview } from '@/lib/pdfClient';
-import { formatBytes } from '@/lib/utils';
+import { formatBytes, isImageFile } from '@/lib/utils';
 import { CameraScannerModal } from './CameraScannerModal';
 
 export function UniversalUploader({
@@ -254,7 +255,7 @@ export function UniversalUploader({
         <div className="space-y-2">
           {files.map((file, idx) => {
             const thumb = file.signed_processed_url || file.signed_original_url;
-            const isImage = file.mime_type.startsWith('image/');
+            const isImage = isImageFile(file);
             const isPdf = file.mime_type === 'application/pdf';
 
             return (
@@ -265,7 +266,12 @@ export function UniversalUploader({
                 <div className="flex min-w-0 items-center gap-3">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--color-border)] bg-[var(--color-bg)]">
                     {isImage && thumb ? (
-                      <img src={thumb} alt={file.file_name} className="h-full w-full object-cover" />
+                      <ResilientImage
+                        src={thumb}
+                        fallbackSrc={file.signed_original_url}
+                        alt={file.file_name}
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
                       <FileText className="h-6 w-6 text-[var(--color-primary)]" />
                     )}

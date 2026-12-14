@@ -30,11 +30,12 @@ import { PrintPreviewPanel } from '@/components/editor/PrintPreviewModal';
 import { PrintConfigPanel } from '@/components/customer/PrintConfigPanel';
 import { Button } from '@/components/ui/Button';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Input, Select, Skeleton } from '@/components/ui/Primitives';
+import { ResilientImage } from '@/components/ui/ResilientImage';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { submitAdminApproval } from '@/lib/adminReview';
 import { apiFetch } from '@/lib/api';
-import { formatDateTime } from '@/lib/utils';
+import { formatDateTime, isImageFile } from '@/lib/utils';
 
 export function JobReviewDetail() {
   const { jobId = '' } = useParams();
@@ -76,7 +77,7 @@ export function JobReviewDetail() {
     setLayoutSettings(data.job.layout_settings);
     setHasPendingEdits(false);
     if (!activeFileId) {
-      const img = data.files.find((f) => f.mime_type.startsWith('image/'));
+      const img = data.files.find((f) => isImageFile(f));
       setActiveFileId(img?.id ?? data.files[0]?.id ?? null);
     }
     if (data.job.status === 'pending_review') {
@@ -427,10 +428,11 @@ export function JobReviewDetail() {
                 ))}
               </div>
             )}
-            {editingFile.mime_type.startsWith('image/') && editingFile.signed_original_url ? (
+            {isImageFile(editingFile) && (editingFile.signed_original_url || editingFile.signed_processed_url) ? (
               <DocumentEditor
                 key={editingFile.id}
-                originalUrl={editingFile.signed_original_url}
+                originalUrl={editingFile.signed_original_url || editingFile.signed_processed_url || ''}
+                fallbackUrl={editingFile.signed_processed_url || editingFile.signed_original_url || null}
                 initialSettings={editingFile.edit_settings}
                 onSave={handleSaveFileEdits}
                 saving={busy}
@@ -493,8 +495,13 @@ export function JobReviewDetail() {
                 <CardContent className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <p className="mb-1 text-xs font-semibold text-[var(--color-text-secondary)]">Original Upload</p>
-                    {f.mime_type.startsWith('image/') && f.signed_original_url ? (
-                      <img src={f.signed_original_url} alt="Original" className="max-h-56 rounded-[10px] border border-[var(--color-border)]" />
+                    {isImageFile(f) && (f.signed_original_url || f.signed_processed_url) ? (
+                      <ResilientImage
+                        src={f.signed_original_url}
+                        fallbackSrc={f.signed_processed_url}
+                        alt="Original"
+                        className="max-h-56 rounded-[10px] border border-[var(--color-border)]"
+                      />
                     ) : (
                       <a
                         href={f.signed_original_url || '#'}
@@ -508,8 +515,13 @@ export function JobReviewDetail() {
                   </div>
                   <div>
                     <p className="mb-1 text-xs font-semibold text-[var(--color-text-secondary)]">Processed Version</p>
-                    {f.mime_type.startsWith('image/') && f.signed_processed_url ? (
-                      <img src={f.signed_processed_url} alt="Processed" className="max-h-56 rounded-[10px] border border-[var(--color-border)]" />
+                    {isImageFile(f) && (f.signed_processed_url || f.signed_original_url) ? (
+                      <ResilientImage
+                        src={f.signed_processed_url}
+                        fallbackSrc={f.signed_original_url}
+                        alt="Processed"
+                        className="max-h-56 rounded-[10px] border border-[var(--color-border)]"
+                      />
                     ) : (
                       <a
                         href={f.signed_processed_url || '#'}

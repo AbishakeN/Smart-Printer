@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent, Input, Select } from '@/components/ui/Primitives';
 import { useToast } from '@/hooks/useToast';
 import { apiFetch, ensureGuestSessionToken } from '@/lib/api';
+import { isImageFile } from '@/lib/utils';
 
 const SIMPLE_STEPS = ['1. Upload', '2. Settings', '3. Preview & Send'];
 
@@ -42,7 +43,7 @@ export function PrintWizard() {
   const [serviceType, setServiceType] = useState<ServiceType>(initialService);
   const [job, setJob] = useState<PrintJob | null>(null);
   const [files, setFiles] = useState<PrintJobFile[]>([]);
-  const [editingFile, setEditingFile] = useState<PrintJobFile | null>(null);
+  const [editingFileId, setEditingFileId] = useState<string | null>(null);
   const [showImageEditor, setShowImageEditor] = useState(false);
   const [showLayoutEditor, setShowLayoutEditor] = useState(false);
   const [printSettings, setPrintSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
@@ -80,7 +81,8 @@ export function PrintWizard() {
       setCustomerName(res.job.customer_name || '');
       if (res.job.customer_whatsapp) setCustomerWhatsapp(res.job.customer_whatsapp);
       setCustomerNote(res.job.customer_note || '');
-      if (res.files[0]?.mime_type.startsWith('image/')) setEditingFile(res.files[0]);
+      const firstImg = res.files.find((f) => isImageFile(f));
+      if (firstImg) setEditingFileId(firstImg.id);
     })();
   }, [existingJobId]);
 
@@ -91,9 +93,9 @@ export function PrintWizard() {
     setFiles(res.files);
     setPrintSettings({ ...DEFAULT_PRINT_SETTINGS, ...res.job.print_settings });
     setLayoutSettings(res.job.layout_settings);
-    if (!editingFile || !res.files.some((f) => f.id === editingFile.id)) {
-      const firstImg = res.files.find((f) => f.mime_type.startsWith('image/'));
-      setEditingFile(firstImg ?? null);
+    if (!editingFileId || !res.files.some((f) => f.id === editingFileId)) {
+      const firstImg = res.files.find((f) => isImageFile(f));
+      setEditingFileId(firstImg?.id ?? null);
     }
   };
 
@@ -224,7 +226,8 @@ export function PrintWizard() {
 
   const isIdWorkflow = serviceType === 'id_card_front_back' || serviceType === 'id_card_printing';
   const isPhotoWorkflow = serviceType === 'photo_printing' || serviceType === 'passport_photo';
-  const imageFiles = files.filter((f) => f.mime_type.startsWith('image/'));
+  const imageFiles = files.filter((f) => isImageFile(f));
+  const editingFile = imageFiles.find((f) => f.id === editingFileId) ?? imageFiles[0] ?? null;
 
   return (
     <CustomerLayout shopName={shopData?.shop?.name} logoUrl={shopData?.shop?.logo_url}>
@@ -345,7 +348,7 @@ export function PrintWizard() {
                   recomputeLayoutFromSettings(next);
                 }}
                 onEditFile={(file) => {
-                  setEditingFile(file);
+                  setEditingFileId(file.id);
                   setShowImageEditor(true);
                   setStep(2);
                 }}
@@ -368,7 +371,7 @@ export function PrintWizard() {
                   await reloadJob(job.id);
                 }}
                 onSelectForEdit={(file) => {
-                  setEditingFile(file);
+                  setEditingFileId(file.id);
                   setShowImageEditor(true);
                   setStep(2);
                 }}
@@ -425,7 +428,7 @@ export function PrintWizard() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (!editingFile) setEditingFile(imageFiles[0]);
+                      if (!editingFile && imageFiles[0]) setEditingFileId(imageFiles[0].id);
                       setShowImageEditor((v) => !v);
                     }}
                     className="flex w-full items-center justify-between text-left"
@@ -441,7 +444,7 @@ export function PrintWizard() {
                     )}
                   </button>
 
-                  {showImageEditor && editingFile && editingFile.signed_original_url && (
+                  {showImageEditor && editingFile && (editingFile.signed_original_url || editingFile.signed_processed_url) && (
                     <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
                       {imageFiles.length > 1 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -450,7 +453,7 @@ export function PrintWizard() {
                               key={f.id}
                               size="sm"
                               variant={editingFile.id === f.id ? 'primary' : 'outline'}
-                              onClick={() => setEditingFile(f)}
+                              onClick={() => setEditingFileId(f.id)}
                             >
                               {f.side !== 'single' ? f.side.toUpperCase() : `Photo #${i + 1}`}
                             </Button>
@@ -460,7 +463,8 @@ export function PrintWizard() {
                       <DocumentEditor
                         key={editingFile.id}
                         simpleMode
-                        originalUrl={editingFile.signed_original_url}
+                        originalUrl={editingFile.signed_original_url || editingFile.signed_processed_url || ''}
+                        fallbackUrl={editingFile.signed_processed_url || editingFile.signed_original_url || null}
                         initialSettings={editingFile.edit_settings}
                         onSave={handleSaveFileEdits}
                         saving={busy}
