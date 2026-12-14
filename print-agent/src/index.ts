@@ -39,9 +39,27 @@ function classifyAgentPort(port: string, name: string): 'usb' | 'wifi' | 'blueto
   return 'usb';
 }
 
-async function detectLocalOsPrinters(): Promise<AgentDetectedPrinter[]> {
+interface AgentAvailability {
+  bluetoothAdapterOnline: boolean;
+  bluetoothAdapterName: string | null;
+  wifiConnected: boolean;
+  wifiSsid: string | null;
+  wifiSignal: string | null;
+}
+
+async function detectLocalOsPrinters(): Promise<{
+  detected: AgentDetectedPrinter[];
+  availability: AgentAvailability;
+}> {
   const results: AgentDetectedPrinter[] = [];
   const seen = new Set<string>();
+  const availability: AgentAvailability = {
+    bluetoothAdapterOnline: false,
+    bluetoothAdapterName: null,
+    wifiConnected: false,
+    wifiSsid: null,
+    wifiSignal: null,
+  };
   const pushUnique = (item: AgentDetectedPrinter) => {
     const key = `${item.connectionType}:${item.name.toLowerCase()}`;
     if (!seen.has(key)) {
@@ -52,10 +70,22 @@ async function detectLocalOsPrinters(): Promise<AgentDetectedPrinter[]> {
 
   if (os.platform() === 'win32') {
     try {
+      const wlanOut = await execFileAsync('netsh', ['wlan', 'show', 'interfaces'], { timeout: 1500 })
+        .then((r) => r.stdout)
+        .catch(() => '');
+      const stateMatch = wlanOut.match(/^\s*State\s*:\s*(.+)$/im);
+      const ssidMatch = wlanOut.match(/^\s*SSID\s*:\s*(.+)$/im);
+      const signalMatch = wlanOut.match(/^\s*Signal\s*:\s*(.+)$/im);
+      availability.wifiConnected = Boolean(
+        stateMatch && /connected/i.test(stateMatch[1]) && !/disconnected/i.test(stateMatch[1])
+      );
+      availability.wifiSsid = ssidMatch ? ssidMatch[1].trim() : null;
+      availability.wifiSignal = signalMatch ? signalMatch[1].trim() : null;
+
       const psScript = [
         '$printers = @(Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus,WorkOffline);',
         '$btPrinters = @();',
-        'try { $btPrinters = @(Get-PnpDevice -Class Bluetooth,Printer -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match "BTH" -and $_.FriendlyName } | Select-Object FriendlyName,InstanceId) } catch {};',
+        'try { $btPrinters = @(Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | Select-Object FriendlyName,InstanceId) } catch {};',
         '@{ printers = $printers; btPrinters = $btPrinters } | ConvertTo-Json -Compress -Depth 3',
       ].join(' ');
       const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', psScript], {
@@ -88,8 +118,17 @@ async function detectLocalOsPrinters(): Promise<AgentDetectedPrinter[]> {
         const name = String(b.FriendlyName || '').trim();
         const id = String(b.InstanceId || '').trim();
         if (!name) continue;
+        if (/^usb\\/i.test(id) || (/bluetooth/i.test(name) && /intel|realtek|qualcomm|mediatek|broadcom|wireless|adapter|radio/i.test(name))) {
+          availability.bluetoothAdapterOnline = true;
+          if (!availability.bluetoothAdapterName) availability.bluetoothAdapterName = name;
+          continue;
+        }
+        if (/bth\\ms_bthbrb|bth\\ms_bthle/i.test(id)) {
+          availability.bluetoothAdapterOnline = true;
+          continue;
+        }
         if (/enumerator|adapter|radio|transport|avrcp|a2dp|hands-free|headset|earbud|airpod|airdopes|buds|tws|audio|speaker|mouse|keyboard|hid|avctp|rfcomm protocol tdi/i.test(`${name} ${id}`)) continue;
-        if (!/bthprint|00001126|00001127|00001101|printer|print|thermal|pos-|pos58|pos80|xprinter|epson|canon|hp |brother|zebra|tsc|bixolon|star|rongta|munbyn|phomemo|niimbot|peripage|mfp/i.test(`${name} ${id}`)) continue;
+        if (!/bthprint|00001126|00001127|00001101|printer|print|thermal|pos-|pos58|pos80|xprinter|epson|canon|hp |brother|zebra|tsc|bixolon|star|rongta|munbyn|phomemo|niimbot|peripage|mfp|mpt-|rpp/i.test(`${name} ${id}`)) continue;
         pushUnique({
           name,
           driverName: 'Bluetooth Paired Printer',
@@ -131,7 +170,7 @@ async function detectLocalOsPrinters(): Promise<AgentDetectedPrinter[]> {
       // ignore probe failure
     }
   }
-  return results;
+  return { detected: results, availability };
 }
 
 interface PendingAgentJob {
@@ -247,13 +286,14 @@ function startLocalBridgeServer(): void {
     }
 
     if (req.method === 'GET' && req.url === '/status') {
-      const detected = await detectLocalOsPrinters();
+      const { detected, availability } = await detectLocalOsPrinters();
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
           ok: true,
           hostname: os.hostname(),
           platform: os.platform(),
+          availability,
           detected,
         })
       );

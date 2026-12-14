@@ -210,10 +210,37 @@ export async function getLiveUsbDevices(): Promise<LiveUsbDevice[]> {
   }
 }
 
+export interface LiveAvailabilityPayload {
+  bluetoothAdapterOnline?: boolean;
+  bluetoothAdapterName?: string | null;
+  wifiConnected?: boolean;
+  wifiSsid?: string | null;
+  wifiSignal?: string | null;
+}
+
+export async function getBrowserBluetoothAvailability(): Promise<{
+  supported: boolean;
+  available: boolean;
+}> {
+  const nav = navigator as Navigator & {
+    bluetooth?: { getAvailability?: () => Promise<boolean>; requestDevice?: unknown };
+  };
+  if (!nav.bluetooth) return { supported: false, available: false };
+  try {
+    if (nav.bluetooth.getAvailability) {
+      return { supported: true, available: await nav.bluetooth.getAvailability() };
+    }
+    return { supported: true, available: true };
+  } catch {
+    return { supported: true, available: false };
+  }
+}
+
 export async function probeLocalPrintAgent(): Promise<{
   running: boolean;
   hostname?: string;
   platform?: string;
+  availability?: LiveAvailabilityPayload;
   detected: LocalAgentBridgePrinter[];
 }> {
   const controller = new AbortController();
@@ -225,12 +252,14 @@ export async function probeLocalPrintAgent(): Promise<{
       ok?: boolean;
       hostname?: string;
       platform?: string;
+      availability?: LiveAvailabilityPayload;
       detected?: LocalAgentBridgePrinter[];
     };
     return {
       running: Boolean(data.ok),
       hostname: data.hostname,
       platform: data.platform,
+      availability: data.availability,
       detected: Array.isArray(data.detected) ? data.detected : [],
     };
   } catch {

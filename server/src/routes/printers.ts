@@ -6,7 +6,7 @@ import { assertShopAccess, requirePrintAgent, requireRole } from '../middleware/
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAuditLog } from '../services/auditService.js';
 import { createNotification } from '../services/notificationService.js';
-import { discoverLiveHardwarePrinters } from '../services/printerDiscovery.js';
+import { discoverLiveHardwarePrinters, probeNetworkPrinterIp } from '../services/printerDiscovery.js';
 import { createSignedAccessUrl } from '../services/storageService.js';
 
 export const printersRouter = Router();
@@ -18,6 +18,19 @@ printersRouter.post('/:shopId/probe', requireRole('super_admin', 'admin'), async
     if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
     const result = await discoverLiveHardwarePrinters();
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Verify live TCP reachability for a static Wi-Fi / LAN printer IP
+printersRouter.post('/:shopId/verify-wifi-ip', requireRole('super_admin', 'admin'), async (req, res, next) => {
+  try {
+    const shopId = String(req.params.shopId);
+    if (!assertShopAccess(req.authUser!, shopId)) throw new AppError('Forbidden', 403);
+    const { ip } = z.object({ ip: z.string().trim().min(7).max(64) }).parse(req.body);
+    const check = await probeNetworkPrinterIp(ip);
+    res.json(check);
   } catch (err) {
     next(err);
   }
