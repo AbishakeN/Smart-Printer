@@ -18,6 +18,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { apiFetch } from '@/lib/api';
+import { triggerDirectPrint } from '@/lib/printDispatch';
 import { formatDateTime } from '@/lib/utils';
 
 interface QueueRow {
@@ -83,7 +84,7 @@ export function PrintQueuePage() {
       );
       toast({ title: `Sent ${job.job_number} to printer`, tone: 'success' });
       if (res.mode !== 'local_agent' && res.printablePdfUrl) {
-        window.open(res.printablePdfUrl, '_blank', 'noopener');
+        void triggerDirectPrint(res.printablePdfUrl);
       }
       setSearchParams({ dispatched: job.id }, { replace: true });
       refetchJobs();
@@ -348,6 +349,26 @@ export function PrintQueuePage() {
                       <div className="flex flex-wrap gap-1.5">
                         {q.queue_status !== 'completed' && (
                           <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={async () => {
+                                try {
+                                  const res = await apiFetch<{ signedUrl: string | null }>(
+                                    `/jobs/${q.job_id}/preview-pdf`
+                                  );
+                                  if (res.signedUrl) {
+                                    await triggerDirectPrint(res.signedUrl);
+                                  } else {
+                                    toast({ title: 'Printable PDF not ready yet', tone: 'warning' });
+                                  }
+                                } catch (err) {
+                                  toast({ title: 'Could not open print dialog', description: (err as Error).message, tone: 'error' });
+                                }
+                              }}
+                            >
+                              <Printer className="h-3.5 w-3.5" /> Print Dialog
+                            </Button>
                             <Button
                               size="sm"
                               variant="success"

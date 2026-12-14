@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api';
+import { triggerDirectPrint } from '@/lib/printDispatch';
 
 export interface ReviewDecisionResult {
   dispatched: boolean;
@@ -43,7 +44,7 @@ export async function submitAdminApproval(params: {
   );
 
   if (dispatchRes.mode !== 'local_agent' && dispatchRes.printablePdfUrl) {
-    window.open(dispatchRes.printablePdfUrl, '_blank', 'noopener');
+    void triggerDirectPrint(dispatchRes.printablePdfUrl);
   }
 
   return {

@@ -32,6 +32,7 @@ import { useRealtimeJob } from '@/hooks/useRealtimeJob';
 import { useToast } from '@/hooks/useToast';
 import { submitAdminApproval } from '@/lib/adminReview';
 import { apiFetch } from '@/lib/api';
+import { triggerDirectPrint } from '@/lib/printDispatch';
 import { formatDateTime } from '@/lib/utils';
 
 interface JobsResponse {
@@ -163,7 +164,7 @@ export function AdminDashboard({
       });
       toast({ title: `Dispatched ${job.job_number} to printer`, tone: 'success' });
       if (res.mode !== 'local_agent' && res.printablePdfUrl) {
-        window.open(res.printablePdfUrl, '_blank', 'noopener');
+        void triggerDirectPrint(res.printablePdfUrl);
       }
       navigate(`/admin/queue?dispatched=${job.id}`);
     } catch (err) {

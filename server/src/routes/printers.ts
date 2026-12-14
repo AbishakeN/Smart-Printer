@@ -50,27 +50,41 @@ printersRouter.post('/:shopId/probe', requireRole('super_admin', 'admin'), async
 
     if (process.platform === 'win32') {
       try {
+        const psScript = [
+          '$printers = @(Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus);',
+          '$bt = @();',
+          'try { $bt = @(Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -and $_.FriendlyName -notmatch "Enumerator|Adapter|Radio|Transport|AVCTP|Service|Protocol" } | Select-Object @{N="Name";E={$_.FriendlyName}},@{N="DriverName";E={"Bluetooth Paired Device"}},@{N="PortName";E={"BTH:" + $_.InstanceId}},@{N="PrinterStatus";E={"Online"}}) } catch {};',
+          '@{ printers = $printers; bt = $bt } | ConvertTo-Json -Compress -Depth 3',
+        ].join(' ');
         const { stdout } = await execFileAsync(
           'powershell.exe',
-          [
-            '-NoProfile',
-            '-Command',
-            'Get-Printer | Select-Object Name,DriverName,PortName,PrinterStatus | ConvertTo-Json -Compress',
-          ],
-          { timeout: 3000 }
+          ['-NoProfile', '-Command', psScript],
+          { timeout: 3500 }
         );
         osProbeSupported = true;
-        const parsed = JSON.parse(stdout.trim() || '[]');
-        const list = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
-        for (const item of list) {
-          const printerName = String(item.Name || '');
+        const parsed = JSON.parse(stdout.trim() || '{}') as {
+          printers?: Array<Record<string, unknown>>;
+          bt?: Array<Record<string, unknown>>;
+        };
+        const rawList = [
+          ...(Array.isArray(parsed.printers) ? parsed.printers : parsed.printers ? [parsed.printers] : []),
+          ...(Array.isArray(parsed.bt) ? parsed.bt : parsed.bt ? [parsed.bt] : []),
+        ];
+        const seenNames = new Set<string>();
+        for (const item of rawList) {
+          const printerName = String(item.Name || '').trim();
           if (!printerName || /microsoft print to pdf|onenote|xps|fax/i.test(printerName)) continue;
           const portName = String(item.PortName || '');
+          const connType =
+            String(item.DriverName || '').includes('Bluetooth') ? 'bluetooth' : classifyPort(portName, printerName);
+          const dedupKey = `${connType}:${printerName.toLowerCase()}`;
+          if (seenNames.has(dedupKey)) continue;
+          seenNames.add(dedupKey);
           detected.push({
             name: printerName,
             driverName: String(item.DriverName || 'Printer Driver'),
             portName,
-            connectionType: classifyPort(portName, printerName),
+            connectionType: connType,
             status: String(item.PrinterStatus || 'Normal'),
           });
         }

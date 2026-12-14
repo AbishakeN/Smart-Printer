@@ -35,6 +35,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import { submitAdminApproval } from '@/lib/adminReview';
 import { apiFetch } from '@/lib/api';
+import { triggerDirectPrint } from '@/lib/printDispatch';
 import { formatDateTime, isImageFile } from '@/lib/utils';
 
 export function JobReviewDetail() {
@@ -237,7 +238,7 @@ export function JobReviewDetail() {
       );
       toast({ title: 'Print job dispatched!', tone: 'success' });
       if (res.mode !== 'local_agent' && res.printablePdfUrl) {
-        window.open(res.printablePdfUrl, '_blank', 'noopener');
+        void triggerDirectPrint(res.printablePdfUrl);
       }
       navigate(`/admin/queue?dispatched=${job.id}`);
     } catch (err) {
